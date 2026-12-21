@@ -2994,3 +2994,158 @@ body {
     gap: 12px;
   }
 }
+
+/* =========================================================
+   EVENTS, CUTI & REMINDERS
+   ========================================================= */
+.card--events {
+  border-left: 4px solid #0d9488;
+}
+
+.dot--event {
+  background: #0d9488;
+}
+
+.cal-cell__dots {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+}
+
+/* Event category badges (light mode) */
+.badge--event {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.badge--event-cuti {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.badge--event-reg {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.badge--event-meeting {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+/* Event rows */
+.event-row {
+  border-left: 3px solid #0d9488;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.event-row--cuti {
+  border-left-color: #16a34a;
+}
+
+.event-row--reg {
+  border-left-color: #d97706;
+}
+
+.event-row--meeting {
+  border-left-color: #0284c7;
+}
+
+.event-row--other {
+  border-left-color: #0d9488;
+}
+
+.event-row.is-clickable {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.event-row.is-clickable:active {
+  transform: scale(0.99);
+}
+
+.event-row.is-clickable:focus-visible {
+  outline: 2px solid #0d9488;
+  outline-offset: 2px;
+}
+
+.event-row__loc {
+  margin-top: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.event-row__link {
+  color: #0f766e;
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Keep Events & Class Changes card buttons tidy on phones */
+@media (max-width: 560px) {
+  .event-row {
+    width: 100%;
+    padding: 10px 12px;
+  }
+
+  .event-row .due-row__meta {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+
+/* Dark mode */
+@media (prefers-color-scheme: dark) {
+  .card--events {
+    border-left-color: #2dd4bf;
+  }
+
+  .dot--event {
+    background: #2dd4bf;
+  }
+
+  .badge--event {
+    background: rgba(20, 184, 166, 0.18);
+    color: #5eead4;
+  }
+
+  .badge--event-cuti {
+    background: rgba(34, 197, 94, 0.18);
+    color: #86efac;
+  }
+
+  .badge--event-reg {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fcd34d;
+  }
+
+  .badge--event-meeting {
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
+  }
+
+  .event-row--cuti {
+    border-left-color: #4ade80;
+  }
+
+  .event-row--reg {
+    border-left-color: #fbbf24;
+  }
+
+  .event-row--meeting {
+    border-left-color: #38bdf8;
+  }
+
+  .event-row--other {
+    border-left-color: #2dd4bf;
+  }
+
+  .event-row__link {
+    color: #5eead4;
+  }
+}
