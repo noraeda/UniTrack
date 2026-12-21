@@ -20,10 +20,7 @@ service cloud.firestore {
         && request.resource.data.ownerUid == resource.data.ownerUid;
     }
 
-    // ---------------------------------------------------
     // Public profile directory (name, username, active sem)
-    // Never stores emails, passwords, or private GPA notes
-    // ---------------------------------------------------
     match /users/{uid} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
@@ -35,26 +32,19 @@ service cloud.firestore {
       allow delete: if isSignedIn() && request.auth.uid == uid;
     }
 
-    // ---------------------------------------------------
     // Owner-only private GPA memos & preferences
-    // ---------------------------------------------------
     match /privateSettings/{uid} {
       allow read, write: if isSignedIn() && request.auth.uid == uid;
     }
 
-    // ---------------------------------------------------
     // Owner-only assessment scores / carry marks
-    // Stored separately so shared assessments never leak marks
-    // ---------------------------------------------------
     match /privateScores/{assessmentId} {
       allow read, delete: if isOwner(resource.data.ownerUid);
       allow create: if createsAsSelf();
       allow update: if keepsSameOwner();
     }
 
-    // ---------------------------------------------------
     // Semesters (friends can view, only owner writes)
-    // ---------------------------------------------------
     match /semesters/{semesterId} {
       allow read: if isSignedIn();
       allow create: if createsAsSelf();
@@ -62,9 +52,7 @@ service cloud.firestore {
       allow delete: if isOwner(resource.data.ownerUid);
     }
 
-    // ---------------------------------------------------
     // Subjects (friends can view, only owner writes)
-    // ---------------------------------------------------
     match /subjects/{subjectId} {
       allow read: if isSignedIn();
       allow create: if createsAsSelf();
@@ -72,11 +60,7 @@ service cloud.firestore {
       allow delete: if isOwner(resource.data.ownerUid);
     }
 
-    // ---------------------------------------------------
     // Assessments / Dues / Quizzes
-    // Friends can ONLY read documents where isPrivate == false.
-    // Note: client queries for friends MUST include .where("isPrivate", "==", false).
-    // ---------------------------------------------------
     match /assessments/{assessmentId} {
       allow read: if isSignedIn() && (
         resource.data.ownerUid == request.auth.uid ||
@@ -87,9 +71,7 @@ service cloud.firestore {
       allow delete: if isOwner(resource.data.ownerUid);
     }
 
-    // ---------------------------------------------------
     // Weekly Timetable Slots (friends can view, only owner writes)
-    // ---------------------------------------------------
     match /timetableSlots/{slotId} {
       allow read: if isSignedIn();
       allow create: if createsAsSelf();
@@ -97,16 +79,37 @@ service cloud.firestore {
       allow delete: if isOwner(resource.data.ownerUid);
     }
 
-    // ---------------------------------------------------
-    // Next-Sem Course Planner (respects isPrivate flag)
-    // ---------------------------------------------------
+    // Next-Sem Course Planner (supports both isPrivate == false and isShared == true)
     match /plannedCourses/{planId} {
       allow read: if isSignedIn() && (
         resource.data.ownerUid == request.auth.uid ||
-        resource.data.isPrivate == false
+        resource.data.isPrivate == false ||
+        resource.data.isShared == true
       );
       allow create: if createsAsSelf() && request.resource.data.isPrivate is bool;
       allow update: if keepsSameOwner() && request.resource.data.isPrivate is bool;
+      allow delete: if isOwner(resource.data.ownerUid);
+    }
+
+    // One-off class status changes / overrides (cancelled, online, room changed, replacement)
+    match /scheduleOverrides/{overrideId} {
+      allow read: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.isShared == true
+      );
+      allow create: if createsAsSelf() && request.resource.data.isShared is bool;
+      allow update: if keepsSameOwner() && request.resource.data.isShared is bool;
+      allow delete: if isOwner(resource.data.ownerUid);
+    }
+
+    // Registration / Add-Drop dates
+    match /regEvents/{eventId} {
+      allow read: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.isShared == true
+      );
+      allow create: if createsAsSelf() && request.resource.data.isShared is bool;
+      allow update: if keepsSameOwner() && request.resource.data.isShared is bool;
       allow delete: if isOwner(resource.data.ownerUid);
     }
 
