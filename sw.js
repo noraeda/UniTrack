@@ -5,6 +5,8 @@ const APP_SHELL = [
   "./",
   "./index.html",
   "./style.css",
+  "./unitrack-alerts.css",
+  "./unitrack-alerts.js",
   "./app.js",
   "./config.js",
   "./manifest.webmanifest",
