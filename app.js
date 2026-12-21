@@ -25,6 +25,7 @@
 
   const EXAM_TYPES = new Set(["Quiz", "Test / Midterm", "Final Exam"]);
   const ASSIGNMENT_TYPES = new Set(["Assignment", "Lab", "Project", "Report", "Other"]);
+  const ALLOWED_CLASS_TYPES = new Set(["Lecture", "Lab"]);
 
   /* =========================================================
      STATE
@@ -37,8 +38,11 @@
   let draftChecklist = [];
   let isOnline = navigator.onLine;
   let hasCacheOnlyData = false;
-  let loadingExample = false;
   let pendingSignupDisplayName = "";
+  let ccDateLocked = false;
+  let classOverridesWarned = false;
+  let armedSemDeleteId = "";
+  let armedSemDeleteTimer = null;
 
   const state = {
     currentUser: null,
@@ -48,22 +52,23 @@
     mySemesters: [],
     mySubjects: [],
     myAssessments: [],
-    myPrivateScores: {}, // assessmentId -> { score, ownerUid }
     myTimetable: [],
+    myClassOverrides: [],
     myPlans: [],
-    myGpaNote: { gpaTarget: "", gpaCurrent: "", gpaMemo: "" },
 
     // Shared circle collections (non-private only for assessments)
     usersMap: {},          // uid -> profile
     allSemesters: [],      // all semesters
     allSubjects: [],       // all subjects
     allTimetable: [],      // all timetableSlots
+    allClassOverrides: [], // all classOverrides
     sharedAssessments: [], // assessments where isPrivate == false
 
     // UI state
     activeTab: "dashboard",
     selectedSemesterId: "",
     subjFilter: "all",
+    dashDayOffset: 0, // 0 = Today, 1 = Tomorrow, 2 = Next day
     calYear: new Date().getFullYear(),
     calMonth: new Date().getMonth(),
     calSelectedDate: toDateInputValue(new Date()),
@@ -76,9 +81,10 @@
     freeTimeOpen: false,
     freeTimeMembers: new Set(),
 
-    moreSubView: null, // null | "timetable" | "planner" | "grades"
+    moreSubView: null, // null | "timetable" | "planner"
     ttViewMode: "day", // "day" | "grid"
     ttSelectedDay: new Date().getDay() === 0 ? 1 : new Date().getDay(),
+    ttContextDate: "",
 
     activeModalId: null
   };
@@ -135,6 +141,12 @@
     return new Date(y, m - 1, d, 0, 0, 0, 0);
   }
 
+  function getNextDateForWeekday(dayOfWeek, fromDate = new Date()) {
+    const base = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
+    const diff = (Number(dayOfWeek) - base.getDay() + 7) % 7;
+    return toDateInputValue(addDays(base, diff));
+  }
+
   function timeToMinutes(timeStr) {
     if (!timeStr) return 0;
     const [h, m] = String(timeStr).split(":").map(Number);
@@ -163,6 +175,11 @@
 
   function formatDateHeader(dateObj) {
     return `${DAY_SHORT[dateObj.getDay()]}, ${dateObj.getDate()} ${MONTH_SHORT[dateObj.getMonth()]} ${dateObj.getFullYear()}`;
+  }
+
+  function formatDateStrShort(dateStr) {
+    const d = parseDateOnly(dateStr);
+    return d ? formatShortDate(d) : dateStr || "";
   }
 
   function formatDurationMins(mins) {
@@ -207,6 +224,10 @@
 
   function isDoneStatus(status) {
     return status === "Submitted / Done";
+  }
+
+  function normalizeClassType(raw) {
+    return ALLOWED_CLASS_TYPES.has(raw) ? raw : "Lecture";
   }
 
   function getCountdownInfo(assessment) {
@@ -257,7 +278,6 @@
       return { label, cls: "badge--overdue", isDone: false, isOverdue: false, isDue24h: true, isWithin7d: true, msLeft: diffMs };
     }
 
-    // Calendar day difference for friendly "Tomorrow" vs "3 days left"
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const dueDayStart = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime();
     const calDays = Math.round((dueDayStart - todayStart) / 86400000);
@@ -288,12 +308,6 @@
     return "badge badge--type";
   }
 
-  function getCalendarDotClass(type) {
-    if (EXAM_TYPES.has(type)) return "dot dot--exam";
-    if (type === "Presentation") return "dot dot--presentation";
-    return "dot dot--assignment";
-  }
-
   function sortAssessmentsSoonest(list) {
     return list.slice().sort((a, b) => {
       const da = parseLocalDue(a.dueDate, a.dueTime);
@@ -316,7 +330,7 @@
       el.style.opacity = "0";
       el.style.transition = "opacity 0.2s ease";
       setTimeout(() => el.remove(), 220);
-    }, 2800);
+    }, 3000);
   }
 
   function copyToClipboard(text, label) {
@@ -411,11 +425,208 @@
     return source.slice().sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
   }
 
+  function getClassOverridesFor(uid) {
+    const source = uid === getMyUid()
+      ? state.myClassOverrides
+      : state.allClassOverrides.filter((o) => o.ownerUid === uid);
+    return source.slice();
+  }
+
+  function getOverrideEffectiveDate(ov, todayStr) {
+    if (ov.action === "rescheduled" && ov.newDate) {
+      if (ov.originalDate >= todayStr && ov.newDate >= todayStr) {
+        return ov.originalDate < ov.newDate ? ov.originalDate : ov.newDate;
+      }
+      if (ov.newDate >= todayStr) return ov.newDate;
+    }
+    return ov.originalDate || "";
+  }
+
+  function getUpcomingOverridesFor(uid, daysAhead = null) {
+    const todayStr = toDateInputValue(new Date());
+    const maxStr = daysAhead != null ? toDateInputValue(addDays(new Date(), daysAhead)) : null;
+
+    return getClassOverridesFor(uid)
+      .filter((ov) => {
+        const origInRange = ov.originalDate && ov.originalDate >= todayStr && (!maxStr || ov.originalDate <= maxStr);
+        const newInRange = ov.action === "rescheduled" && ov.newDate && ov.newDate >= todayStr && (!maxStr || ov.newDate <= maxStr);
+        return origInRange || newInRange;
+      })
+      .sort((a, b) => {
+        const da = getOverrideEffectiveDate(a, todayStr);
+        const dbDate = getOverrideEffectiveDate(b, todayStr);
+        if (da !== dbDate) return da.localeCompare(dbDate);
+        return timeToMinutes(a.newStartTime || a.originalStartTime) - timeToMinutes(b.newStartTime || b.originalStartTime);
+      });
+  }
+
+  function getEffectiveClassesForDate(uid, dateStr) {
+    const dateObj = parseDateOnly(dateStr);
+    if (!dateObj) return [];
+    const dayOfWeek = dateObj.getDay();
+    const allSlots = getTimetableFor(uid);
+    const slotMap = {};
+    allSlots.forEach((s) => { slotMap[s.id] = s; });
+
+    const overrides = getClassOverridesFor(uid);
+    const bySlotOrigDate = {};
+    overrides.forEach((ov) => {
+      const key = `${ov.slotId}|${ov.originalDate}`;
+      bySlotOrigDate[key] = ov;
+    });
+
+    const entries = [];
+    const usedOverrideIds = new Set();
+
+    // 1. Recurring slots scheduled on this weekday
+    allSlots
+      .filter((s) => Number(s.dayOfWeek) === dayOfWeek)
+      .forEach((slot) => {
+        const ov = bySlotOrigDate[`${slot.id}|${dateStr}`] || null;
+        if (!ov) {
+          entries.push({
+            kind: "normal",
+            slot,
+            override: null,
+            subjectId: slot.subjectId,
+            classType: normalizeClassType(slot.type),
+            startTime: slot.startTime,
+            endTime: slot.endTime,
+            room: slot.room || "",
+            lecturer: slot.lecturer || ""
+          });
+          return;
+        }
+        usedOverrideIds.add(ov.id);
+        if (ov.action === "cancelled") {
+          entries.push({
+            kind: "cancelled",
+            slot,
+            override: ov,
+            subjectId: slot.subjectId,
+            classType: normalizeClassType(slot.type),
+            startTime: slot.startTime,
+            endTime: slot.endTime,
+            room: slot.room || "",
+            lecturer: slot.lecturer || ""
+          });
+        } else if (ov.action === "online") {
+          entries.push({
+            kind: "online",
+            slot,
+            override: ov,
+            subjectId: slot.subjectId,
+            classType: normalizeClassType(slot.type),
+            startTime: ov.newStartTime || slot.startTime,
+            endTime: ov.newEndTime || slot.endTime,
+            room: ov.newRoom ? `Online · ${ov.newRoom}` : "Online",
+            lecturer: slot.lecturer || ""
+          });
+        } else if (ov.action === "rescheduled") {
+          if (ov.newDate === dateStr || !ov.newDate) {
+            entries.push({
+              kind: "rescheduled",
+              movedSameDay: true,
+              slot,
+              override: ov,
+              subjectId: slot.subjectId,
+              classType: normalizeClassType(slot.type),
+              startTime: ov.newStartTime || slot.startTime,
+              endTime: ov.newEndTime || slot.endTime,
+              room: ov.newRoom || slot.room || "",
+              lecturer: slot.lecturer || ""
+            });
+          } else {
+            entries.push({
+              kind: "moved-out",
+              slot,
+              override: ov,
+              subjectId: slot.subjectId,
+              classType: normalizeClassType(slot.type),
+              startTime: slot.startTime,
+              endTime: slot.endTime,
+              room: slot.room || "",
+              lecturer: slot.lecturer || ""
+            });
+          }
+        }
+      });
+
+    // 2. Classes rescheduled TO this date from another day
+    overrides
+      .filter((ov) => ov.action === "rescheduled" && ov.newDate === dateStr && ov.originalDate !== dateStr)
+      .forEach((ov) => {
+        const slot = slotMap[ov.slotId] || null;
+        entries.push({
+          kind: "moved-in",
+          slot,
+          override: ov,
+          subjectId: ov.subjectId || (slot && slot.subjectId) || "",
+          classType: normalizeClassType(ov.classType || (slot && slot.type)),
+          startTime: ov.newStartTime || (slot && slot.startTime) || ov.originalStartTime || "08:00",
+          endTime: ov.newEndTime || (slot && slot.endTime) || ov.originalEndTime || "09:00",
+          room: ov.newRoom || (slot && slot.room) || "",
+          lecturer: (slot && slot.lecturer) || ""
+        });
+      });
+
+    // 3. Any override pinned to this originalDate whose slot weekday didn't match
+    overrides
+      .filter((ov) => ov.originalDate === dateStr && !usedOverrideIds.has(ov.id))
+      .forEach((ov) => {
+        const slot = slotMap[ov.slotId] || null;
+        const kind = ov.action === "cancelled"
+          ? "cancelled"
+          : ov.action === "online"
+            ? "online"
+            : ov.newDate && ov.newDate !== dateStr
+              ? "moved-out"
+              : "rescheduled";
+        entries.push({
+          kind,
+          movedSameDay: ov.action === "rescheduled" && (!ov.newDate || ov.newDate === dateStr),
+          slot,
+          override: ov,
+          subjectId: ov.subjectId || (slot && slot.subjectId) || "",
+          classType: normalizeClassType(ov.classType || (slot && slot.type)),
+          startTime: kind === "online" || kind === "rescheduled"
+            ? (ov.newStartTime || (slot && slot.startTime) || ov.originalStartTime || "08:00")
+            : ((slot && slot.startTime) || ov.originalStartTime || "08:00"),
+          endTime: kind === "online" || kind === "rescheduled"
+            ? (ov.newEndTime || (slot && slot.endTime) || ov.originalEndTime || "09:00")
+            : ((slot && slot.endTime) || ov.originalEndTime || "09:00"),
+          room: kind === "online"
+            ? (ov.newRoom ? `Online · ${ov.newRoom}` : "Online")
+            : (kind === "rescheduled" ? (ov.newRoom || (slot && slot.room) || "") : ((slot && slot.room) || "")),
+          lecturer: (slot && slot.lecturer) || ""
+        });
+      });
+
+    entries.sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+    return entries;
+  }
+
   function getFriendsList() {
     const myUid = getMyUid();
     return Object.values(state.usersMap)
       .filter((u) => u && u.uid && u.uid !== myUid)
       .sort((a, b) => String(a.displayName || a.username).localeCompare(String(b.displayName || b.username)));
+  }
+
+  async function commitDeletesInChunks(docRefs) {
+    const unique = [];
+    const seen = new Set();
+    docRefs.forEach((ref) => {
+      if (!ref || seen.has(ref.path)) return;
+      seen.add(ref.path);
+      unique.push(ref);
+    });
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
+      const batch = db.batch();
+      unique.slice(i, i + CHUNK_SIZE).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
   }
 
   /* Two-tap delete helper */
@@ -441,13 +652,21 @@
         btn.textContent = "Tap again to delete";
         btn.classList.remove("btn--danger-soft");
         btn.classList.add("btn--danger-solid");
-        btn._twoTapTimer = setTimeout(() => btn._resetTwoTap(), 3200);
+        btn._twoTapTimer = setTimeout(() => btn._resetTwoTap(), 3600);
       }
     });
   }
 
   function resetTwoTap(btn) {
     if (btn && typeof btn._resetTwoTap === "function") btn._resetTwoTap();
+  }
+
+  function clearArmedSemDelete() {
+    if (armedSemDeleteTimer) {
+      clearTimeout(armedSemDeleteTimer);
+      armedSemDeleteTimer = null;
+    }
+    armedSemDeleteId = "";
   }
 
   /* SVG Icons */
@@ -524,13 +743,7 @@
     auth = firebase.auth();
     db = firebase.firestore();
 
-    db.enablePersistence({ synchronizeTabs: true }).catch((err) => {
-      if (err.code === "failed-precondition") {
-        // Multiple tabs open; normal fallback
-      } else if (err.code === "unimplemented") {
-        // Browser lacks persistence support
-      }
-    });
+    db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
 
     auth.onAuthStateChanged(async (user) => {
       if (user) {
@@ -589,7 +802,6 @@
         state.myProfile = { uid: user.uid, ...existing };
       }
     } catch (err) {
-      // Offline fallback profile from Auth object
       state.myProfile = state.myProfile || {
         uid: user.uid,
         username: fallbackUsername,
@@ -615,21 +827,26 @@
     state.mySemesters = [];
     state.mySubjects = [];
     state.myAssessments = [];
-    state.myPrivateScores = {};
     state.myTimetable = [];
+    state.myClassOverrides = [];
     state.myPlans = [];
-    state.myGpaNote = { gpaTarget: "", gpaCurrent: "", gpaMemo: "" };
     state.usersMap = {};
     state.allSemesters = [];
     state.allSubjects = [];
     state.allTimetable = [];
+    state.allClassOverrides = [];
     state.sharedAssessments = [];
     state.selectedSemesterId = "";
     state.selectedFriendUid = null;
     state.calPersonUid = null;
     state.moreSubView = null;
+    state.dashDayOffset = 0;
+    state.ttContextDate = "";
     state.freeTimeOpen = false;
     state.freeTimeMembers = new Set();
+    ccDateLocked = false;
+    classOverridesWarned = false;
+    clearArmedSemDelete();
     closeModal();
   }
 
@@ -643,6 +860,13 @@
 
     const handleErr = (label) => (err) => {
       if (err && err.code === "permission-denied") {
+        if (label === "class overrides") {
+          if (!classOverridesWarned) {
+            classOverridesWarned = true;
+            toast("Add classOverrides rule in Firestore (Step 3) to sync class changes.", "error");
+          }
+          return;
+        }
         toast(`Permission denied loading ${label}. Check Firestore rules.`, "error");
       }
     };
@@ -676,24 +900,22 @@
         }, handleErr("assessments"))
     );
 
-    // 4. Own private scores (owner-only collection)
-    unsubscribers.push(
-      db.collection("privateScores").where("ownerUid", "==", uid)
-        .onSnapshot((snap) => {
-          const map = {};
-          snap.docs.forEach((d) => { map[d.id] = d.data(); });
-          state.myPrivateScores = map;
-          renderGradesSection();
-        }, handleErr("private scores"))
-    );
-
-    // 5. Own timetable slots
+    // 4. Own timetable slots
     unsubscribers.push(
       db.collection("timetableSlots").where("ownerUid", "==", uid)
         .onSnapshot((snap) => {
           state.myTimetable = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
           renderAll();
         }, handleErr("timetable"))
+    );
+
+    // 5. Own class changes (cancelled / online / rescheduled)
+    unsubscribers.push(
+      db.collection("classOverrides").where("ownerUid", "==", uid)
+        .onSnapshot((snap) => {
+          state.myClassOverrides = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderAll();
+        }, handleErr("class overrides"))
     );
 
     // 6. Own planned courses
@@ -705,29 +927,12 @@
         }, handleErr("planned courses"))
     );
 
-    // 7. Own private GPA note
-    unsubscribers.push(
-      db.collection("privateSettings").doc(uid)
-        .onSnapshot((doc) => {
-          if (doc.exists) {
-            const d = doc.data();
-            state.myGpaNote = {
-              gpaTarget: d.gpaTarget || "",
-              gpaCurrent: d.gpaCurrent || "",
-              gpaMemo: d.gpaMemo || ""
-            };
-          }
-          populateGpaForm();
-        }, handleErr("GPA notes"))
-    );
-
-    // 8. Circle directory (users)
+    // 7. Circle directory (users)
     unsubscribers.push(
       db.collection("users").onSnapshot((snap) => {
         const map = {};
         snap.docs.forEach((d) => {
-          const data = d.data();
-          map[d.id] = { uid: d.id, ...data };
+          map[d.id] = { uid: d.id, ...d.data() };
         });
         state.usersMap = map;
         if (map[uid]) state.myProfile = map[uid];
@@ -735,7 +940,7 @@
       }, handleErr("users"))
     );
 
-    // 9. Shared semesters (friends read-only)
+    // 8. Shared semesters (friends read-only)
     unsubscribers.push(
       db.collection("semesters").onSnapshot((snap) => {
         state.allSemesters = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -744,7 +949,7 @@
       }, handleErr("shared semesters"))
     );
 
-    // 10. Shared subjects (friends read-only)
+    // 9. Shared subjects (friends read-only)
     unsubscribers.push(
       db.collection("subjects").onSnapshot((snap) => {
         state.allSubjects = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -753,7 +958,7 @@
       }, handleErr("shared subjects"))
     );
 
-    // 11. Shared timetable slots (friends read-only + Free Time Finder)
+    // 10. Shared timetable slots (friends read-only + Free Time Finder)
     unsubscribers.push(
       db.collection("timetableSlots").onSnapshot((snap) => {
         state.allTimetable = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -761,6 +966,15 @@
         renderCalendar();
         if (state.freeTimeOpen) renderFreeTimeResults();
       }, handleErr("shared timetables"))
+    );
+
+    // 11. Shared class changes (friends read-only)
+    unsubscribers.push(
+      db.collection("classOverrides").onSnapshot((snap) => {
+        state.allClassOverrides = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        renderFriendsAndPeek();
+        renderCalendar();
+      }, handleErr("class overrides"))
     );
 
     // 12. Shared assessments (STRICT isPrivate == false filter for Firestore rules)
@@ -940,36 +1154,25 @@
       else btn.removeAttribute("aria-current");
     });
 
-    if (tabName === "more") {
-      showMoreSubView(state.moreSubView);
-    }
-    if (tabName === "friends") {
-      renderFriendsView();
-    }
-    if (tabName === "calendar") {
-      renderCalendar();
-    }
-    if (tabName === "subjects") {
-      renderSubjects();
-    }
-    if (tabName === "dashboard") {
-      renderDashboard();
-    }
+    if (tabName === "more") showMoreSubView(state.moreSubView);
+    if (tabName === "friends") renderFriendsView();
+    if (tabName === "calendar") renderCalendar();
+    if (tabName === "subjects") renderSubjects();
+    if (tabName === "dashboard") renderDashboard();
 
     updateReadonlyBanner();
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function showMoreSubView(name) {
-    state.moreSubView = name;
-    $("moreHubView").classList.toggle("hidden", !!name);
-    $("moreTimetableSection").classList.toggle("hidden", name !== "timetable");
-    $("morePlannerSection").classList.toggle("hidden", name !== "planner");
-    $("moreGradesSection").classList.toggle("hidden", name !== "grades");
-    if (name === "timetable") renderTimetableSection();
-    if (name === "planner") renderPlannerSection();
-    if (name === "grades") renderGradesSection();
-    if (!name) renderMoreHub();
+    const safeName = name === "timetable" || name === "planner" ? name : null;
+    state.moreSubView = safeName;
+    $("moreHubView").classList.toggle("hidden", !!safeName);
+    $("moreTimetableSection").classList.toggle("hidden", safeName !== "timetable");
+    $("morePlannerSection").classList.toggle("hidden", safeName !== "planner");
+    if (safeName === "timetable") renderTimetableSection();
+    if (safeName === "planner") renderPlannerSection();
+    if (!safeName) renderMoreHub();
   }
 
   /* =========================================================
@@ -985,7 +1188,6 @@
     if (state.activeTab === "more") {
       if (state.moreSubView === "timetable") renderTimetableSection();
       if (state.moreSubView === "planner") renderPlannerSection();
-      if (state.moreSubView === "grades") renderGradesSection();
     }
     if (!$("semesterModal").classList.contains("hidden")) {
       renderSemesterModalList();
@@ -997,6 +1199,58 @@
     if (!state.currentUser) return;
     renderFriendsPeek();
     if (state.activeTab === "friends") renderFriendsView();
+  }
+
+  /* =========================================================
+     CLASS CHANGE ROW RENDERER
+     ========================================================= */
+  function getOverrideBadgeMeta(action) {
+    if (action === "cancelled") return { label: "Cancelled", cls: "badge--overdue" };
+    if (action === "online") return { label: "Online", cls: "badge--online" };
+    return { label: "Moved", cls: "badge--moved" };
+  }
+
+  function renderClassChangeRowHtml(ov, subj, clickableForEdit) {
+    const color = (subj && subj.color) || "#3B49DF";
+    const code = (subj && subj.code) || "CLASS";
+    const name = (subj && subj.name) || "";
+    const badge = getOverrideBadgeMeta(ov.action);
+    const classType = normalizeClassType(ov.classType);
+    const origTime = [ov.originalStartTime, ov.originalEndTime].filter(Boolean).join("–");
+    const newTime = [ov.newStartTime || ov.originalStartTime, ov.newEndTime || ov.originalEndTime].filter(Boolean).join("–");
+
+    let detail = "";
+    if (ov.action === "cancelled") {
+      detail = `${formatDateStrShort(ov.originalDate)}${origTime ? " · " + origTime : ""}`;
+    } else if (ov.action === "online") {
+      detail = `${formatDateStrShort(ov.originalDate)}${newTime ? " · " + newTime : ""}${ov.newRoom ? " · " + ov.newRoom : ""}`;
+    } else {
+      const sameDay = !ov.newDate || ov.newDate === ov.originalDate;
+      if (sameDay) {
+        detail = `${formatDateStrShort(ov.originalDate)} · ${origTime || "?"} → ${newTime || "?"}${ov.newRoom ? " · " + ov.newRoom : ""}`;
+      } else {
+        detail = `${formatDateStrShort(ov.originalDate)} → ${formatDateStrShort(ov.newDate)}${newTime ? " · " + newTime : ""}${ov.newRoom ? " · " + ov.newRoom : ""}`;
+      }
+    }
+
+    const inner = `
+      <div class="due-row__body">
+        <div class="due-row__top">
+          <span class="subj-dot" style="background:${escapeHtml(color)}"></span>
+          <span class="due-row__code">${escapeHtml(code)}</span>
+          <span class="badge badge--later">${escapeHtml(classType)}</span>
+          <span class="badge ${badge.cls}">${escapeHtml(badge.label)}</span>
+        </div>
+        ${name ? `<div class="due-row__title">${escapeHtml(name)}</div>` : ""}
+        <div class="due-row__preview">${escapeHtml(detail)}</div>
+        ${ov.note ? `<div class="due-row__time">${escapeHtml(ov.note)}</div>` : ""}
+      </div>
+    `;
+
+    if (clickableForEdit && ov.ownerUid === getMyUid()) {
+      return `<button type="button" class="due-row class-change-row class-change-row--${escapeHtml(ov.action)}" data-edit-override="${escapeHtml(ov.id)}">${inner}</button>`;
+    }
+    return `<div class="due-row class-change-row class-change-row--${escapeHtml(ov.action)}">${inner}</div>`;
   }
 
   /* =========================================================
@@ -1016,15 +1270,25 @@
     const activeSem = getActiveSemesterFor(uid);
     $("dashSemesterLabel").textContent = activeSem ? activeSem.name : "No active semester";
 
-    const subjects = getSubjectsFor(uid, activeSem ? activeSem.id : null);
     const subjMap = getSubjectMapFor(uid);
     const allAssessments = activeSem
       ? getAssessmentsFor(uid, activeSem.id)
       : state.myAssessments.slice();
 
-    // Onboarding prompt when no semester or no subjects
     const needsSetup = state.mySemesters.length === 0 || state.mySubjects.length === 0;
     $("dashOnboardingCard").classList.toggle("hidden", !needsSetup);
+
+    // Upcoming Class Changes Card (next 7 days)
+    const upcomingChanges = getUpcomingOverridesFor(uid, 7);
+    $("dashClassChangesCard").classList.toggle("hidden", upcomingChanges.length === 0);
+    $("dashClassChangesBadge").textContent = String(upcomingChanges.length);
+    if (upcomingChanges.length) {
+      $("dashClassChangesList").innerHTML = upcomingChanges
+        .map((ov) => renderClassChangeRowHtml(ov, subjMap[ov.subjectId], true))
+        .join("");
+    } else {
+      $("dashClassChangesList").innerHTML = "";
+    }
 
     // Urgent Card: overdue + due within 7 days (incomplete)
     const urgentItems = sortAssessmentsSoonest(
@@ -1103,17 +1367,40 @@
         : "");
     }
 
-    // Today's classes strip
-    const todayClasses = getTimetableFor(uid).filter((t) => Number(t.dayOfWeek) === now.getDay());
-    $("todayClassesSub").textContent = `${DAY_NAMES[now.getDay()]} · ${todayClasses.length} class${todayClasses.length === 1 ? "" : "es"}`;
-    const classEl = $("todayClassesList");
-    if (!todayClasses.length) {
-      classEl.innerHTML = `<div class="inline-empty">No classes scheduled today.</div>`;
-    } else {
-      classEl.innerHTML = renderClassStripHtml(todayClasses, subjMap, true, true);
-    }
-
+    renderDashboardClasses();
     renderFriendsPeek();
+  }
+
+  function renderDashboardClasses() {
+    const uid = getMyUid();
+    if (!uid) return;
+    const subjMap = getSubjectMapFor(uid);
+    const offset = state.dashDayOffset || 0;
+    const targetDate = addDays(new Date(), offset);
+    const targetDateStr = toDateInputValue(targetDate);
+
+    document.querySelectorAll("#dashDayTabs .segmented__btn").forEach((b) => {
+      const active = Number(b.dataset.dashDay) === offset;
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+
+    const entries = getEffectiveClassesForDate(uid, targetDateStr);
+    const activeCount = entries.filter((e) => e.kind !== "cancelled" && e.kind !== "moved-out").length;
+    const changedCount = entries.filter((e) => e.kind !== "normal").length;
+
+    const dayPrefix = offset === 0 ? "Today" : offset === 1 ? "Tomorrow" : "Next day";
+    $("todayClassesTitle").textContent = `${dayPrefix}'s classes`;
+    $("todayClassesSub").textContent =
+      `${formatShortDate(targetDate)} · ${activeCount} class${activeCount === 1 ? "" : "es"}` +
+      (changedCount ? ` (${changedCount} changed)` : "");
+
+    const classEl = $("todayClassesList");
+    if (!entries.length) {
+      classEl.innerHTML = `<div class="inline-empty">No classes scheduled on ${escapeHtml(formatShortDate(targetDate))}.</div>`;
+    } else {
+      classEl.innerHTML = renderEffectiveClassStripHtml(entries, subjMap, offset === 0, true, targetDateStr);
+    }
   }
 
   function renderDueRowHtml(a, subj, opts = {}) {
@@ -1126,7 +1413,6 @@
       + (done ? " due-row--done" : "")
       + (!done && cd.isOverdue ? " due-row--overdue" : "");
 
-    // Preview of exact what to submit/do
     const checklist = Array.isArray(a.checklist) ? a.checklist : [];
     const unchecked = checklist.filter((i) => !i.done);
     const previewParts = [];
@@ -1168,43 +1454,75 @@
     `;
   }
 
-  function renderClassStripHtml(slots, subjMap, highlightNow, clickableForEdit) {
+  function renderEffectiveClassStripHtml(entries, subjMap, highlightNow, clickableForEdit, contextDateStr) {
     const now = new Date();
     const nowMins = now.getHours() * 60 + now.getMinutes();
     let markedNext = false;
 
-    return slots.map((slot) => {
-      const subj = subjMap[slot.subjectId];
+    return entries.map((entry) => {
+      const subj = subjMap[entry.subjectId];
       const color = (subj && subj.color) || "#3B49DF";
       const code = (subj && subj.code) || "CLASS";
-      const title = (subj && subj.name) || slot.type || "Class";
-      const startM = timeToMinutes(slot.startTime);
-      const endM = timeToMinutes(slot.endTime);
+      const title = (subj && subj.name) || entry.classType || "Class";
+      const startM = timeToMinutes(entry.startTime);
+      const endM = timeToMinutes(entry.endTime);
+      const ov = entry.override;
 
       let statusTag = "";
-      let isLive = false;
-      if (highlightNow) {
+      let itemModifier = "";
+      const isInactive = entry.kind === "cancelled" || entry.kind === "moved-out";
+
+      if (entry.kind === "cancelled") {
+        statusTag = `<span class="badge badge--overdue">CANCELLED</span>`;
+        itemModifier = "class-item--cancelled";
+      } else if (entry.kind === "moved-out") {
+        statusTag = `<span class="badge badge--soon">MOVED</span>`;
+        itemModifier = "class-item--moved";
+      } else if (entry.kind === "online") {
+        statusTag = `<span class="badge badge--online">ONLINE</span>`;
+        itemModifier = "class-item--online";
+      } else if (entry.kind === "moved-in") {
+        statusTag = `<span class="badge badge--moved">MOVED</span>`;
+        itemModifier = "class-item--rescheduled";
+      } else if (entry.kind === "rescheduled") {
+        statusTag = `<span class="badge badge--moved">CHANGED</span>`;
+        itemModifier = "class-item--rescheduled";
+      }
+
+      if (highlightNow && !isInactive) {
         if (nowMins >= startM && nowMins < endM) {
-          isLive = true;
-          statusTag = `<span class="badge badge--week">NOW</span>`;
+          itemModifier += " class-item--live";
+          statusTag += ` <span class="badge badge--week">NOW</span>`;
         } else if (!markedNext && nowMins < startM) {
           markedNext = true;
-          statusTag = `<span class="badge badge--soon">NEXT</span>`;
-        } else if (nowMins >= endM) {
-          statusTag = `<span class="badge badge--later">Ended</span>`;
+          statusTag += ` <span class="badge badge--soon">NEXT</span>`;
+        } else if (nowMins >= endM && entry.kind === "normal") {
+          statusTag += ` <span class="badge badge--later">Ended</span>`;
         }
       }
 
-      const metaParts = [slot.type];
-      if (slot.room) metaParts.push(slot.room);
-      const lect = slot.lecturer || (subj && subj.lecturer) || "";
-      if (lect) metaParts.push(lect);
+      const metaParts = [entry.classType];
+      if (entry.kind === "moved-out" && ov && ov.newDate) {
+        metaParts.push(`Moved to ${formatDateStrShort(ov.newDate)}${ov.newStartTime ? " " + ov.newStartTime : ""}`);
+      } else if (entry.kind === "moved-in" && ov && ov.originalDate) {
+        metaParts.push(`From ${formatDateStrShort(ov.originalDate)}`);
+        if (entry.room) metaParts.push(entry.room);
+      } else if (entry.kind === "rescheduled") {
+        metaParts.push("Updated time/room");
+        if (entry.room) metaParts.push(entry.room);
+      } else {
+        if (entry.room) metaParts.push(entry.room);
+      }
+
+      const lect = entry.lecturer || (subj && subj.lecturer) || "";
+      if (lect && entry.kind !== "moved-out") metaParts.push(lect);
+      const noteHtml = ov && ov.note ? `<div class="class-item__note">${escapeHtml(ov.note)}</div>` : "";
 
       const inner = `
         <span class="class-item__bar" style="background:${escapeHtml(color)}"></span>
         <div class="class-item__time">
-          <strong>${escapeHtml(slot.startTime)}</strong>
-          <span>${escapeHtml(slot.endTime)}</span>
+          <strong>${escapeHtml(entry.startTime)}</strong>
+          <span>${escapeHtml(entry.endTime)}</span>
         </div>
         <div class="class-item__body">
           <div class="class-item__title">
@@ -1212,36 +1530,66 @@
             ${statusTag}
           </div>
           <div class="class-item__meta">${escapeHtml(metaParts.filter(Boolean).join(" · "))}</div>
+          ${noteHtml}
         </div>
       `;
 
-      if (clickableForEdit && slot.ownerUid === getMyUid()) {
-        return `<button type="button" class="class-item ${isLive ? "class-item--live" : ""}" data-edit-slot="${escapeHtml(slot.id)}">${inner}</button>`;
+      const ownerUid = getMyUid();
+      if (clickableForEdit) {
+        if (ov && ov.ownerUid === ownerUid) {
+          return `<button type="button" class="class-item ${itemModifier}" data-edit-override="${escapeHtml(ov.id)}">${inner}</button>`;
+        }
+        if (entry.slot && entry.slot.ownerUid === ownerUid) {
+          const dateAttr = contextDateStr ? ` data-slot-date="${escapeHtml(contextDateStr)}"` : "";
+          return `<button type="button" class="class-item ${itemModifier}" data-edit-slot="${escapeHtml(entry.slot.id)}"${dateAttr}>${inner}</button>`;
+        }
       }
-      return `<div class="class-item ${isLive ? "class-item--live" : ""}">${inner}</div>`;
+      return `<div class="class-item ${itemModifier}">${inner}</div>`;
     }).join("");
+  }
+
+  function renderClassStripHtml(slots, subjMap, highlightNow, clickableForEdit) {
+    const entries = slots.map((slot) => ({
+      kind: "normal",
+      slot,
+      override: null,
+      subjectId: slot.subjectId,
+      classType: normalizeClassType(slot.type),
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      room: slot.room || "",
+      lecturer: slot.lecturer || ""
+    }));
+    return renderEffectiveClassStripHtml(entries, subjMap, highlightNow, clickableForEdit, "");
   }
 
   function computeFriendTodaySummary(uid) {
     const today = new Date();
     const todayStr = toDateInputValue(today);
     const nowMins = today.getHours() * 60 + today.getMinutes();
-    const classes = getTimetableFor(uid).filter((t) => Number(t.dayOfWeek) === today.getDay());
+    const entries = getEffectiveClassesForDate(uid, todayStr);
+    const activeClasses = entries.filter((e) => e.kind !== "cancelled" && e.kind !== "moved-out");
+    const onlineCount = entries.filter((e) => e.kind === "online").length;
+    const cancelledCount = entries.filter((e) => e.kind === "cancelled" || e.kind === "moved-out").length;
+
     const activeSem = getActiveSemesterFor(uid);
     const duesToday = getAssessmentsFor(uid, activeSem ? activeSem.id : null)
       .filter((a) => !isDoneStatus(a.status) && a.dueDate === todayStr);
     const quizzesToday = duesToday.filter((a) => EXAM_TYPES.has(a.type)).length;
 
     const parts = [];
-    if (classes.length) {
-      parts.push(`${classes.length} class${classes.length === 1 ? "" : "es"}`);
-      const lastEnd = Math.max(...classes.map((c) => timeToMinutes(c.endTime)));
-      if (nowMins >= lastEnd) {
-        parts.push("Done for today");
-      } else if (lastEnd < 18 * 60 && quizzesToday === 0 && duesToday.length === 0) {
+    if (activeClasses.length) {
+      parts.push(`${activeClasses.length} class${activeClasses.length === 1 ? "" : "es"}`);
+      const lastEnd = Math.max(...activeClasses.map((c) => timeToMinutes(c.endTime)));
+      if (onlineCount) parts.push(`${onlineCount} online`);
+      else if (nowMins >= lastEnd) parts.push("Done for today");
+      else if (lastEnd < 18 * 60 && quizzesToday === 0 && duesToday.length === 0) {
         parts.push(`Free after ${formatTime12(minutesToTime(lastEnd))}`);
       }
+    } else if (cancelledCount > 0) {
+      parts.push("Classes cancelled/moved");
     }
+
     if (quizzesToday) {
       parts.push(`${quizzesToday} quiz${quizzesToday === 1 ? "" : "zes"}`);
     } else if (duesToday.length) {
@@ -1393,7 +1741,6 @@
     const viewUid = state.calPersonUid;
     const isOwner = viewUid === myUid;
 
-    // Person switcher
     const friends = getFriendsList();
     const myProf = getProfile(myUid);
     const people = [
@@ -1413,15 +1760,12 @@
       </button>
     `).join("");
 
-    // Category filter chips
     document.querySelectorAll("#calFilterBar .filter-chip").forEach((c) => {
       c.classList.toggle("is-active", c.dataset.calFilter === state.calFilter);
     });
 
-    // Month label
     $("calMonthLabel").textContent = `${MONTH_NAMES[state.calMonth]} ${state.calYear}`;
 
-    // Gather assessments filtered by category
     const allAssess = getAssessmentsFor(viewUid, null).filter((a) => {
       if (state.calFilter === "assignments") return ASSIGNMENT_TYPES.has(a.type) || a.type === "Presentation";
       if (state.calFilter === "exams") return EXAM_TYPES.has(a.type);
@@ -1435,9 +1779,14 @@
       byDate[a.dueDate].push(a);
     });
 
-    // Build Monday-first 42-cell month grid
+    const changedDates = new Set();
+    getClassOverridesFor(viewUid).forEach((ov) => {
+      if (ov.originalDate) changedDates.add(ov.originalDate);
+      if (ov.action === "rescheduled" && ov.newDate) changedDates.add(ov.newDate);
+    });
+
     const firstOfMonth = new Date(state.calYear, state.calMonth, 1);
-    const startOffset = (firstOfMonth.getDay() + 6) % 7; // Mon=0..Sun=6
+    const startOffset = (firstOfMonth.getDay() + 6) % 7;
     const gridStart = new Date(state.calYear, state.calMonth, 1 - startOffset);
     const todayStr = toDateInputValue(new Date());
 
@@ -1453,6 +1802,7 @@
       if (items.some((x) => ASSIGNMENT_TYPES.has(x.type))) dotClasses.push("dot dot--assignment");
       if (items.some((x) => EXAM_TYPES.has(x.type))) dotClasses.push("dot dot--exam");
       if (items.some((x) => x.type === "Presentation")) dotClasses.push("dot dot--presentation");
+      if (changedDates.has(dStr)) dotClasses.push("dot dot--change");
 
       cells.push(`
         <button type="button" class="cal-cell ${isOutside ? "is-outside" : ""} ${isToday ? "is-today" : ""} ${isSelected ? "is-selected" : ""}"
@@ -1471,15 +1821,16 @@
     $("calAgendaTitle").textContent = formatDateHeader(selDate);
     $("calAgendaSub").textContent = who;
     $("calAddDueBtn").classList.toggle("hidden", !isOwner);
+    $("calAddClassChangeBtn").classList.toggle("hidden", !isOwner);
 
     const subjMap = getSubjectMapFor(viewUid);
-    const daySlots = getTimetableFor(viewUid).filter((t) => Number(t.dayOfWeek) === selDate.getDay());
+    const dayEntries = getEffectiveClassesForDate(viewUid, state.calSelectedDate);
     const classesEl = $("calAgendaClasses");
-    if (!daySlots.length) {
-      classesEl.innerHTML = `<div class="inline-empty">No recurring classes on ${DAY_NAMES[selDate.getDay()]}.</div>`;
+    if (!dayEntries.length) {
+      classesEl.innerHTML = `<div class="inline-empty">No classes on ${DAY_NAMES[selDate.getDay()]}.</div>`;
     } else {
       const isTodaySel = state.calSelectedDate === todayStr;
-      classesEl.innerHTML = renderClassStripHtml(daySlots, subjMap, isTodaySel, isOwner);
+      classesEl.innerHTML = renderEffectiveClassStripHtml(dayEntries, subjMap, isTodaySel, isOwner, state.calSelectedDate);
     }
 
     const dayDues = sortAssessmentsSoonest(byDate[state.calSelectedDate] || []);
@@ -1509,7 +1860,6 @@
       return;
     }
 
-    // Free Time Finder panel
     $("freeTimePanel").classList.toggle("hidden", !state.freeTimeOpen);
     $("openFreeTimeBtn").setAttribute("aria-expanded", String(state.freeTimeOpen));
     if (state.freeTimeOpen) {
@@ -1585,7 +1935,7 @@
     if (tab === "today") {
       const today = new Date();
       const todayStr = toDateInputValue(today);
-      const classes = getTimetableFor(fUid).filter((t) => Number(t.dayOfWeek) === today.getDay());
+      const entries = getEffectiveClassesForDate(fUid, todayStr);
       const dues = sortAssessmentsSoonest(
         getAssessmentsFor(fUid, activeSem ? activeSem.id : null)
           .filter((a) => !isDoneStatus(a.status) && a.dueDate === todayStr)
@@ -1595,8 +1945,8 @@
         <div class="card">
           <h3 class="card__title">Today's classes (${DAY_SHORT[today.getDay()]})</h3>
           <div class="class-strip">
-            ${classes.length
-              ? renderClassStripHtml(classes, subjMap, true, false)
+            ${entries.length
+              ? renderEffectiveClassStripHtml(entries, subjMap, true, false, todayStr)
               : `<div class="inline-empty">No classes scheduled today.</div>`}
           </div>
         </div>
@@ -1610,11 +1960,20 @@
         </div>
       `;
     } else if (tab === "week") {
+      const classChanges = getUpcomingOverridesFor(fUid, 7);
       const dues = sortAssessmentsSoonest(
         getAssessmentsFor(fUid, activeSem ? activeSem.id : null)
           .filter((a) => !isDoneStatus(a.status) && (getCountdownInfo(a).isOverdue || getCountdownInfo(a).isWithin7d))
       );
       content.innerHTML = `
+        ${classChanges.length ? `
+          <div class="card card--class-changes">
+            <h3 class="card__title">Class changes (next 7 days)</h3>
+            <div class="stack-list stack-list--tight">
+              ${classChanges.map((ov) => renderClassChangeRowHtml(ov, subjMap[ov.subjectId], false)).join("")}
+            </div>
+          </div>
+        ` : ""}
         <div class="card">
           <h3 class="card__title">Upcoming 7 days (public)</h3>
           <div class="stack-list stack-list--tight">
@@ -1720,7 +2079,6 @@
       });
 
     const cards = days.map((dayNum) => {
-      // Collect busy intervals clamped to [FT_START_MIN, FT_END_MIN]
       const busy = [];
       uids.forEach((u) => {
         getTimetableFor(u)
@@ -1732,7 +2090,6 @@
           });
       });
 
-      // Merge overlapping busy intervals
       busy.sort((a, b) => a[0] - b[0]);
       const merged = [];
       busy.forEach(([s, e]) => {
@@ -1740,7 +2097,6 @@
         else merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], e);
       });
 
-      // Invert into free gaps
       const freeGaps = [];
       let cursor = FT_START_MIN;
       merged.forEach(([s, e]) => {
@@ -1775,7 +2131,7 @@
   }
 
   /* =========================================================
-     VIEW 5: MORE (HUB, TIMETABLE, PLANNER, GRADES)
+     VIEW 5: MORE (HUB, TIMETABLE, PLANNER)
      ========================================================= */
   function renderMoreHub() {
     const uid = getMyUid();
@@ -1794,12 +2150,6 @@
     } else {
       noteEl.classList.add("hidden");
     }
-
-    const semCount = state.mySemesters.length;
-    const activeSem = getActiveSemesterFor(uid);
-    $("moreSemCountText").textContent = semCount
-      ? `${semCount} semester${semCount === 1 ? "" : "s"} · Active: ${activeSem ? activeSem.name : "None"}`
-      : "Create your first semester";
   }
 
   function renderTimetableSection() {
@@ -1826,19 +2176,16 @@
       content.innerHTML = `
         <div class="empty-state">
           <h3>No classes yet</h3>
-          <p>Tap <strong>+ Class slot</strong> to build your weekly timetable. Friends can view it and find common free time with you.</p>
+          <p>Tap <strong>+ Class slot</strong> to add your lectures and labs.</p>
         </div>
       `;
-      return;
-    }
-
-    if (state.ttViewMode === "day") {
+    } else if (state.ttViewMode === "day") {
       const daySlots = slots.filter((s) => Number(s.dayOfWeek) === state.ttSelectedDay);
       content.innerHTML = daySlots.length
         ? `<div class="card"><h3 class="card__title">${DAY_NAMES[state.ttSelectedDay]}</h3><div class="class-strip">${renderClassStripHtml(daySlots, subjMap, state.ttSelectedDay === new Date().getDay(), true)}</div></div>`
         : `<div class="empty-state"><h3>Free ${DAY_NAMES[state.ttSelectedDay]}!</h3><p>No classes scheduled for this day.</p></div>`;
     } else {
-      const cols = [1, 2, 3, 4, 5, 6, 0].filter((d) => d >= 1 && d <= 5 || slots.some((s) => Number(s.dayOfWeek) === d));
+      const cols = [1, 2, 3, 4, 5, 6, 0].filter((d) => (d >= 1 && d <= 5) || slots.some((s) => Number(s.dayOfWeek) === d));
       content.innerHTML = `
         <div class="week-grid-scroll">
           <div class="week-grid" style="grid-template-columns: repeat(${cols.length}, minmax(128px, 1fr));">
@@ -1853,9 +2200,9 @@
                         const color = (subj && subj.color) || "#3B49DF";
                         return `
                           <button type="button" class="week-slot-card" style="border-left-color:${escapeHtml(color)}" data-edit-slot="${escapeHtml(s.id)}">
-                            <strong>${escapeHtml(subj ? subj.code : s.type)}</strong>
+                            <strong>${escapeHtml(subj ? subj.code : normalizeClassType(s.type))}</strong>
                             <span>${escapeHtml(s.startTime)}–${escapeHtml(s.endTime)}</span>
-                            <span>${escapeHtml([s.type, s.room].filter(Boolean).join(" · "))}</span>
+                            <span>${escapeHtml([normalizeClassType(s.type), s.room].filter(Boolean).join(" · "))}</span>
                           </button>
                         `;
                       }).join("")
@@ -1863,6 +2210,30 @@
                 </div>
               `;
             }).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    // Upcoming class changes list below timetable
+    const changesEl = $("ttChangesSection");
+    const upcoming = getUpcomingOverridesFor(uid, null);
+    if (!upcoming.length) {
+      changesEl.innerHTML = `
+        <div class="card">
+          <h3 class="card__title">Upcoming class changes</h3>
+          <div class="inline-empty">No upcoming cancellations, online swaps, or moved classes. Tap <strong>+ Change</strong> to log one.</div>
+        </div>
+      `;
+    } else {
+      changesEl.innerHTML = `
+        <div class="card card--class-changes">
+          <div class="card__header">
+            <h3 class="card__title">Upcoming class changes</h3>
+            <span class="badge badge--soon">${upcoming.length}</span>
+          </div>
+          <div class="stack-list stack-list--tight">
+            ${upcoming.map((ov) => renderClassChangeRowHtml(ov, subjMap[ov.subjectId], true)).join("")}
           </div>
         </div>
       `;
@@ -1919,67 +2290,6 @@
     `).join("");
   }
 
-  function populateGpaForm() {
-    const active = document.activeElement;
-    if (active !== $("gpaTargetInput")) $("gpaTargetInput").value = state.myGpaNote.gpaTarget || "";
-    if (active !== $("gpaCurrentInput")) $("gpaCurrentInput").value = state.myGpaNote.gpaCurrent || "";
-    if (active !== $("gpaMemoInput")) $("gpaMemoInput").value = state.myGpaNote.gpaMemo || "";
-  }
-
-  function renderGradesSection() {
-    const uid = getMyUid();
-    if (!uid) return;
-    populateGpaForm();
-
-    const activeSem = getActiveSemesterFor(uid);
-    const subjects = activeSem ? getSubjectsFor(uid, activeSem.id) : getSubjectsFor(uid, null);
-    const listEl = $("gradesBreakdownList");
-
-    if (!subjects.length) {
-      listEl.innerHTML = `<div class="inline-empty">Add subjects to track assessment weightages and private scores.</div>`;
-      return;
-    }
-
-    listEl.innerHTML = subjects.map((subj) => {
-      const dues = sortAssessmentsSoonest(
-        state.myAssessments.filter((a) => a.subjectId === subj.id)
-      );
-      const totalWeight = dues.reduce((sum, a) => sum + (parseFloat(a.weightage) || 0), 0);
-      const color = subj.color || "#3B49DF";
-
-      return `
-        <div class="card">
-          <div class="card__header">
-            <div>
-              <span class="subject-code-tag" style="background:${escapeHtml(color)}">${escapeHtml(subj.code)}</span>
-              <h4 class="card__title" style="margin-top:4px;">${escapeHtml(subj.name)}</h4>
-            </div>
-            <span class="pill-chip pill-chip--subtle">${totalWeight}% tracked</span>
-          </div>
-          <div class="stack-list stack-list--tight">
-            ${dues.length
-              ? dues.map((a) => {
-                  const privScore = state.myPrivateScores[a.id]?.score || "";
-                  return `
-                    <button type="button" class="due-row" style="text-align:left;width:100%;" data-open-assess="${escapeHtml(a.id)}">
-                      <div class="due-row__body">
-                        <div class="due-row__top">
-                          <span class="${getTypeBadgeClass(a.type)}">${escapeHtml(a.type)}</span>
-                          ${a.weightage ? `<span class="badge badge--later">${escapeHtml(a.weightage)}%</span>` : ""}
-                        </div>
-                        <div class="due-row__title">${escapeHtml(a.title)}</div>
-                      </div>
-                      <span class="badge ${privScore ? "badge--done" : "badge--later"}">${escapeHtml(privScore || "No score")}</span>
-                    </button>
-                  `;
-                }).join("")
-              : `<div class="inline-empty">No assessments recorded yet.</div>`}
-          </div>
-        </div>
-      `;
-    }).join("");
-  }
-
   /* =========================================================
      MODALS & CRUD
      ========================================================= */
@@ -1998,14 +2308,17 @@
     $("modalBackdrop").setAttribute("aria-hidden", "true");
     document.body.style.overflow = "";
     state.activeModalId = null;
+    clearArmedSemDelete();
     resetTwoTap($("subjDeleteBtn"));
     resetTwoTap($("assessDeleteBtn"));
     resetTwoTap($("ttDeleteBtn"));
+    resetTwoTap($("ccDeleteBtn"));
     resetTwoTap($("planDeleteBtn"));
   }
 
   /* --- Semesters --- */
   function openSemesterModal() {
+    clearArmedSemDelete();
     resetSemesterForm();
     renderSemesterModalList();
     openModal("semesterModal");
@@ -2028,25 +2341,23 @@
       el.innerHTML = `<div class="inline-empty">No semesters added yet.</div>`;
       return;
     }
-    el.innerHTML = sems.map((s) => `
-      <div class="sem-row">
-        <div class="sem-row__info">
-          <strong>${escapeHtml(s.name)} ${s.isActive ? `<span class="badge badge--done">Active</span>` : s.archived ? `<span class="badge badge--later">Archived</span>` : ""}</strong>
-          <small>${escapeHtml([s.startDate, s.endDate].filter(Boolean).join(" → ") || "No date range")}</small>
+    el.innerHTML = sems.map((s) => {
+      const armed = armedSemDeleteId === s.id;
+      return `
+        <div class="sem-row">
+          <div class="sem-row__info">
+            <strong>${escapeHtml(s.name)} ${s.isActive ? `<span class="badge badge--done">Active</span>` : s.archived ? `<span class="badge badge--later">Archived</span>` : ""}</strong>
+            <small>${escapeHtml([s.startDate, s.endDate].filter(Boolean).join(" → ") || "No date range")}</small>
+          </div>
+          <div class="sem-row__actions">
+            ${!s.isActive && !s.archived ? `<button type="button" class="btn btn--secondary btn--xs" data-sem-activate="${escapeHtml(s.id)}">Set active</button>` : ""}
+            <button type="button" class="btn btn--secondary btn--xs" data-sem-edit="${escapeHtml(s.id)}">Edit</button>
+            <button type="button" class="btn btn--secondary btn--xs" data-sem-archive="${escapeHtml(s.id)}">${s.archived ? "Unarchive" : "Archive"}</button>
+            <button type="button" class="btn ${armed ? "btn--danger-solid" : "btn--danger-soft"} btn--xs" data-sem-delete="${escapeHtml(s.id)}">${armed ? "Tap again to delete" : "Delete"}</button>
+          </div>
         </div>
-        <div class="sem-row__actions">
-          ${!s.isActive && !s.archived ? `<button type="button" class="btn btn--secondary btn--xs" data-sem-activate="${escapeHtml(s.id)}">Set active</button>` : ""}
-          <button type="button" class="btn btn--secondary btn--xs" data-sem-edit="${escapeHtml(s.id)}">Edit</button>
-          <button type="button" class="btn btn--secondary btn--xs" data-sem-archive="${escapeHtml(s.id)}">${s.archived ? "Unarchive" : "Archive"}</button>
-          <button type="button" class="btn btn--danger-soft btn--xs" data-sem-delete="${escapeHtml(s.id)}">Delete</button>
-        </div>
-      </div>
-    `).join("");
-
-    // Wire two-tap delete on semester row buttons
-    el.querySelectorAll("[data-sem-delete]").forEach((btn) => {
-      wireTwoTapDelete(btn, "Delete", () => deleteSemester(btn.dataset.semDelete));
-    });
+      `;
+    }).join("");
   }
 
   async function saveSemester(e) {
@@ -2073,7 +2384,7 @@
       const targetRef = editId ? db.collection("semesters").doc(editId) : db.collection("semesters").doc();
       if (makeActive) {
         state.mySemesters.forEach((s) => {
-          if (s.id !== targetRef.id && s.isActive) {
+          if (s.id !== targetRef.id && s.isActive && s.ownerUid === uid) {
             batch.update(db.collection("semesters").doc(s.id), { isActive: false });
           }
         });
@@ -2100,17 +2411,19 @@
     try {
       const batch = db.batch();
       state.mySemesters.forEach((s) => {
-        batch.update(db.collection("semesters").doc(s.id), {
-          isActive: s.id === semId,
-          ...(s.id === semId ? { archived: false } : {})
-        });
+        if (s.ownerUid === uid) {
+          batch.update(db.collection("semesters").doc(s.id), {
+            isActive: s.id === semId,
+            ...(s.id === semId ? { archived: false } : {})
+          });
+        }
       });
       await batch.commit();
       state.selectedSemesterId = semId;
       await syncProfileActiveSemester();
       toast("Active semester updated", "success");
     } catch (err) {
-      toast("Couldn't switch semester", "error");
+      toast("Couldn't switch semester: " + (err.message || err), "error");
     }
   }
 
@@ -2126,32 +2439,52 @@
       await syncProfileActiveSemester();
       toast(nextArch ? "Semester archived" : "Semester restored", "success");
     } catch (err) {
-      toast("Couldn't update semester", "error");
+      toast("Couldn't update semester: " + (err.message || err), "error");
     }
   }
 
   async function deleteSemester(semId) {
+    const uid = getMyUid();
+    if (!uid) return;
     try {
-      const batch = db.batch();
-      batch.delete(db.collection("semesters").doc(semId));
+      const refs = [db.collection("semesters").doc(semId)];
       const removedSubjIds = new Set();
-      state.mySubjects.filter((s) => s.semesterId === semId).forEach((s) => {
-        removedSubjIds.add(s.id);
-        batch.delete(db.collection("subjects").doc(s.id));
-      });
-      state.myTimetable.filter((t) => t.semesterId === semId || removedSubjIds.has(t.subjectId)).forEach((t) => {
-        batch.delete(db.collection("timetableSlots").doc(t.id));
-      });
-      state.myAssessments.filter((a) => a.semesterId === semId).forEach((a) => {
-        batch.delete(db.collection("assessments").doc(a.id));
-        batch.delete(db.collection("privateScores").doc(a.id));
-      });
-      await batch.commit();
+      const removedSlotIds = new Set();
+
+      state.mySubjects
+        .filter((s) => s.ownerUid === uid && s.semesterId === semId)
+        .forEach((s) => {
+          removedSubjIds.add(s.id);
+          refs.push(db.collection("subjects").doc(s.id));
+        });
+
+      state.myTimetable
+        .filter((t) => t.ownerUid === uid && (t.semesterId === semId || removedSubjIds.has(t.subjectId)))
+        .forEach((t) => {
+          removedSlotIds.add(t.id);
+          refs.push(db.collection("timetableSlots").doc(t.id));
+        });
+
+      state.myAssessments
+        .filter((a) => a.ownerUid === uid && (a.semesterId === semId || removedSubjIds.has(a.subjectId)))
+        .forEach((a) => {
+          refs.push(db.collection("assessments").doc(a.id));
+        });
+
+      state.myClassOverrides
+        .filter((o) => o.ownerUid === uid && (o.semesterId === semId || removedSubjIds.has(o.subjectId) || removedSlotIds.has(o.slotId)))
+        .forEach((o) => {
+          refs.push(db.collection("classOverrides").doc(o.id));
+        });
+
+      await commitDeletesInChunks(refs);
+      clearArmedSemDelete();
       if (state.selectedSemesterId === semId) state.selectedSemesterId = "";
+      if ($("semEditId").value === semId) resetSemesterForm();
       await syncProfileActiveSemester();
       toast("Semester deleted", "success");
     } catch (err) {
-      toast("Couldn't delete semester", "error");
+      toast("Couldn't delete semester: " + (err.message || err), "error");
     }
   }
 
@@ -2265,21 +2598,36 @@
   }
 
   async function deleteSubject(subjId) {
+    const uid = getMyUid();
+    if (!uid) return;
     try {
-      const batch = db.batch();
-      batch.delete(db.collection("subjects").doc(subjId));
-      state.myAssessments.filter((a) => a.subjectId === subjId).forEach((a) => {
-        batch.delete(db.collection("assessments").doc(a.id));
-        batch.delete(db.collection("privateScores").doc(a.id));
-      });
-      state.myTimetable.filter((t) => t.subjectId === subjId).forEach((t) => {
-        batch.delete(db.collection("timetableSlots").doc(t.id));
-      });
-      await batch.commit();
+      const refs = [db.collection("subjects").doc(subjId)];
+      const removedSlotIds = new Set();
+
+      state.myAssessments
+        .filter((a) => a.ownerUid === uid && a.subjectId === subjId)
+        .forEach((a) => {
+          refs.push(db.collection("assessments").doc(a.id));
+        });
+
+      state.myTimetable
+        .filter((t) => t.ownerUid === uid && t.subjectId === subjId)
+        .forEach((t) => {
+          removedSlotIds.add(t.id);
+          refs.push(db.collection("timetableSlots").doc(t.id));
+        });
+
+      state.myClassOverrides
+        .filter((o) => o.ownerUid === uid && (o.subjectId === subjId || removedSlotIds.has(o.slotId)))
+        .forEach((o) => {
+          refs.push(db.collection("classOverrides").doc(o.id));
+        });
+
+      await commitDeletesInChunks(refs);
       toast("Subject deleted", "success");
       closeModal();
     } catch (err) {
-      toast("Couldn't delete subject", "error");
+      toast("Couldn't delete subject: " + (err.message || err), "error");
     }
   }
 
@@ -2330,7 +2678,6 @@
       $("assessPlatformInput").value = a.platform || "";
       $("assessWeightInput").value = a.weightage != null && a.weightage !== "" ? a.weightage : "";
       $("assessStatusSelect").value = a.status || "Not started";
-      $("assessScoreInput").value = state.myPrivateScores[a.id]?.score || "";
       $("assessNotesInput").value = a.notes || "";
       $("assessPrivateToggle").checked = !!a.isPrivate;
       draftChecklist = (Array.isArray(a.checklist) ? a.checklist : []).map((i) => ({
@@ -2352,7 +2699,6 @@
       $("assessPlatformInput").value = "";
       $("assessWeightInput").value = "";
       $("assessStatusSelect").value = "Not started";
-      $("assessScoreInput").value = "";
       $("assessNotesInput").value = "";
       $("assessPrivateToggle").checked = false;
       draftChecklist = [];
@@ -2378,7 +2724,6 @@
     const subjId = $("assessSubjectSelect").value;
     const subj = state.mySubjects.find((s) => s.id === subjId);
     const weightRaw = $("assessWeightInput").value.trim();
-    const scoreVal = $("assessScoreInput").value.trim();
 
     const data = {
       ownerUid: uid,
@@ -2399,29 +2744,14 @@
     };
 
     try {
-      const ref = editId ? db.collection("assessments").doc(editId) : db.collection("assessments").doc();
-      const batch = db.batch();
-      if (editId) batch.update(ref, data);
-      else {
+      if (editId) {
+        await db.collection("assessments").doc(editId).update(data);
+        toast("Assessment updated", "success");
+      } else {
         data.createdAt = firebase.firestore.FieldValue.serverTimestamp();
-        batch.set(ref, data);
+        await db.collection("assessments").add(data);
+        toast("Assessment added", "success");
       }
-
-      // Store exact score separately in owner-only privateScores collection
-      const scoreRef = db.collection("privateScores").doc(ref.id);
-      if (scoreVal) {
-        batch.set(scoreRef, {
-          ownerUid: uid,
-          assessmentId: ref.id,
-          score: scoreVal,
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-      } else if (state.myPrivateScores[ref.id]) {
-        batch.delete(scoreRef);
-      }
-
-      await batch.commit();
-      toast(editId ? "Assessment updated" : "Assessment added", "success");
       closeModal();
     } catch (err) {
       toast("Couldn't save assessment: " + (err.message || err), "error");
@@ -2430,14 +2760,11 @@
 
   async function deleteAssessment(id) {
     try {
-      const batch = db.batch();
-      batch.delete(db.collection("assessments").doc(id));
-      batch.delete(db.collection("privateScores").doc(id));
-      await batch.commit();
+      await db.collection("assessments").doc(id).delete();
       toast("Assessment deleted", "success");
       closeModal();
     } catch (err) {
-      toast("Couldn't delete assessment", "error");
+      toast("Couldn't delete assessment: " + (err.message || err), "error");
     }
   }
 
@@ -2473,7 +2800,7 @@
   }
 
   /* --- Timetable Slots --- */
-  function openTimetableModal(slotId = null) {
+  function openTimetableModal(slotId = null, contextDate = "") {
     const uid = getMyUid();
     const subjects = getSubjectsFor(uid, null);
     if (!subjects.length) {
@@ -2481,6 +2808,8 @@
       openSubjectModal();
       return;
     }
+
+    state.ttContextDate = contextDate || "";
 
     $("ttSubjectSelect").innerHTML = subjects.map((s) =>
       `<option value="${escapeHtml(s.id)}">${escapeHtml(s.code)} — ${escapeHtml(s.name)}</option>`
@@ -2493,12 +2822,13 @@
       $("ttModalTitle").textContent = "Edit Class Slot";
       $("ttEditId").value = slot.id;
       $("ttSubjectSelect").value = slot.subjectId;
-      $("ttTypeSelect").value = slot.type || "Lecture";
+      $("ttTypeSelect").value = normalizeClassType(slot.type);
       $("ttDaySelect").value = String(slot.dayOfWeek);
       $("ttStartInput").value = slot.startTime || "08:00";
       $("ttEndInput").value = slot.endTime || "10:00";
       $("ttRoomInput").value = slot.room || "";
       $("ttLecturerInput").value = slot.lecturer || "";
+      $("ttChangeOneDateBtn").classList.remove("hidden");
       $("ttDeleteBtn").classList.remove("hidden");
     } else {
       $("ttModalTitle").textContent = "Add Class Slot";
@@ -2510,6 +2840,7 @@
       $("ttEndInput").value = "10:00";
       $("ttRoomInput").value = "";
       $("ttLecturerInput").value = "";
+      $("ttChangeOneDateBtn").classList.add("hidden");
       $("ttDeleteBtn").classList.add("hidden");
     }
     openModal("timetableModal");
@@ -2533,7 +2864,7 @@
       ownerUid: uid,
       semesterId: subj ? subj.semesterId : state.selectedSemesterId,
       subjectId: subjId,
-      type: $("ttTypeSelect").value,
+      type: normalizeClassType($("ttTypeSelect").value),
       dayOfWeek: parseInt($("ttDaySelect").value, 10),
       startTime,
       endTime,
@@ -2554,17 +2885,213 @@
       state.ttSelectedDay = data.dayOfWeek;
       closeModal();
     } catch (err) {
-      toast("Couldn't save class slot", "error");
+      toast("Couldn't save class slot: " + (err.message || err), "error");
     }
   }
 
   async function deleteTimetableSlot(id) {
+    const uid = getMyUid();
+    if (!uid) return;
     try {
-      await db.collection("timetableSlots").doc(id).delete();
+      const refs = [db.collection("timetableSlots").doc(id)];
+      state.myClassOverrides
+        .filter((o) => o.ownerUid === uid && o.slotId === id)
+        .forEach((o) => refs.push(db.collection("classOverrides").doc(o.id)));
+      await commitDeletesInChunks(refs);
       toast("Class deleted", "success");
       closeModal();
     } catch (err) {
-      toast("Couldn't delete class", "error");
+      toast("Couldn't delete class: " + (err.message || err), "error");
+    }
+  }
+
+  /* --- Class Changes (Cancelled / Online / Rescheduled) --- */
+  function getSortedSlotsForSelect() {
+    const orderIdx = (d) => {
+      const i = DAY_ORDER.indexOf(Number(d));
+      return i === -1 ? 99 : i;
+    };
+    return state.myTimetable.slice().sort((a, b) => {
+      const da = orderIdx(a.dayOfWeek);
+      const dbIdx = orderIdx(b.dayOfWeek);
+      if (da !== dbIdx) return da - dbIdx;
+      return timeToMinutes(a.startTime) - timeToMinutes(b.startTime);
+    });
+  }
+
+  function updateClassChangeFields() {
+    const action = $("ccActionSelect").value;
+    const isResched = action === "rescheduled";
+    const isOnline = action === "online";
+
+    $("ccNewDateWrap").classList.toggle("hidden", !isResched);
+    $("ccNewDateInput").required = isResched;
+    $("ccTimeRoomWrap").classList.toggle("hidden", !(isResched || isOnline));
+
+    if (isOnline) {
+      $("ccNewRoomInput").placeholder = "e.g. Google Meet, MS Teams, Zoom";
+    } else if (isResched) {
+      $("ccNewRoomInput").placeholder = "e.g. BK 4, Lab 2 (or leave as same)";
+    }
+  }
+
+  function openClassChangeModal(opts = {}) {
+    const uid = getMyUid();
+    const slots = getSortedSlotsForSelect();
+    if (!slots.length) {
+      toast("Add a class slot in Timetable first", "error");
+      openTimetableModal();
+      return;
+    }
+
+    const subjMap = getSubjectMapFor(uid);
+    $("ccSlotSelect").innerHTML = slots.map((s) => {
+      const subj = subjMap[s.subjectId];
+      const code = subj ? subj.code : "CLASS";
+      const label = `${DAY_SHORT[Number(s.dayOfWeek)]} · ${code} ${normalizeClassType(s.type)} · ${s.startTime}–${s.endTime}`;
+      return `<option value="${escapeHtml(s.id)}">${escapeHtml(label)}</option>`;
+    }).join("");
+    resetTwoTap($("ccDeleteBtn"));
+
+    if (opts.editId) {
+      const ov = state.myClassOverrides.find((x) => x.id === opts.editId);
+      if (!ov) return;
+      ccDateLocked = true;
+      $("ccModalTitle").textContent = "Edit Class Change";
+      $("ccEditId").value = ov.id;
+      if (slots.some((s) => s.id === ov.slotId)) {
+        $("ccSlotSelect").value = ov.slotId;
+      }
+      $("ccOriginalDateInput").value = ov.originalDate || toDateInputValue(new Date());
+      $("ccActionSelect").value = ov.action || "cancelled";
+      $("ccNewDateInput").value = ov.newDate || ov.originalDate || "";
+      $("ccNewStartInput").value = ov.newStartTime || ov.originalStartTime || "";
+      $("ccNewEndInput").value = ov.newEndTime || ov.originalEndTime || "";
+      $("ccNewRoomInput").value = ov.newRoom || "";
+      $("ccNoteInput").value = ov.note || "";
+      $("ccDeleteBtn").classList.remove("hidden");
+    } else {
+      ccDateLocked = !!opts.date;
+      $("ccModalTitle").textContent = "Class Change";
+      $("ccEditId").value = "";
+
+      let chosenSlot = null;
+      if (opts.slotId) {
+        chosenSlot = slots.find((s) => s.id === opts.slotId) || null;
+      }
+      if (!chosenSlot && opts.date) {
+        const dObj = parseDateOnly(opts.date);
+        if (dObj) {
+          chosenSlot = slots.find((s) => Number(s.dayOfWeek) === dObj.getDay()) || null;
+        }
+      }
+      if (!chosenSlot) chosenSlot = slots[0];
+
+      $("ccSlotSelect").value = chosenSlot.id;
+      const origDate = opts.date || getNextDateForWeekday(chosenSlot.dayOfWeek);
+      $("ccOriginalDateInput").value = origDate;
+      $("ccActionSelect").value = opts.action || "cancelled";
+      $("ccNewDateInput").value = origDate;
+      $("ccNewStartInput").value = chosenSlot.startTime || "08:00";
+      $("ccNewEndInput").value = chosenSlot.endTime || "10:00";
+      $("ccNewRoomInput").value = "";
+      $("ccNoteInput").value = "";
+      $("ccDeleteBtn").classList.add("hidden");
+    }
+
+    updateClassChangeFields();
+    openModal("classChangeModal");
+  }
+
+  async function saveClassChange(e) {
+    e.preventDefault();
+    const uid = getMyUid();
+    if (!uid) return;
+
+    const editId = $("ccEditId").value;
+    const slotId = $("ccSlotSelect").value;
+    const slot = state.myTimetable.find((s) => s.id === slotId);
+    if (!slot) {
+      toast("Select a valid class", "error");
+      return;
+    }
+
+    const originalDate = $("ccOriginalDateInput").value;
+    const action = $("ccActionSelect").value;
+    if (!originalDate) {
+      toast("Please choose the original class date", "error");
+      return;
+    }
+
+    let newDate = "";
+    let newStartTime = "";
+    let newEndTime = "";
+    let newRoom = "";
+
+    if (action === "rescheduled") {
+      newDate = $("ccNewDateInput").value || originalDate;
+      newStartTime = $("ccNewStartInput").value || slot.startTime;
+      newEndTime = $("ccNewEndInput").value || slot.endTime;
+      if (timeToMinutes(newEndTime) <= timeToMinutes(newStartTime)) {
+        toast("End time must be after start time", "error");
+        return;
+      }
+      newRoom = $("ccNewRoomInput").value.trim();
+    } else if (action === "online") {
+      newStartTime = $("ccNewStartInput").value || slot.startTime;
+      newEndTime = $("ccNewEndInput").value || slot.endTime;
+      if (timeToMinutes(newEndTime) <= timeToMinutes(newStartTime)) {
+        toast("End time must be after start time", "error");
+        return;
+      }
+      newRoom = $("ccNewRoomInput").value.trim();
+    }
+
+    const data = {
+      ownerUid: uid,
+      semesterId: slot.semesterId || state.selectedSemesterId || "",
+      subjectId: slot.subjectId || "",
+      slotId: slot.id,
+      classType: normalizeClassType(slot.type),
+      originalDate,
+      originalStartTime: slot.startTime || "",
+      originalEndTime: slot.endTime || "",
+      action,
+      newDate,
+      newStartTime,
+      newEndTime,
+      newRoom,
+      note: $("ccNoteInput").value.trim(),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+
+    try {
+      const existingDup = !editId
+        ? state.myClassOverrides.find((o) => o.ownerUid === uid && o.slotId === slotId && o.originalDate === originalDate)
+        : null;
+      const targetId = editId || (existingDup && existingDup.id) || "";
+
+      if (targetId) {
+        await db.collection("classOverrides").doc(targetId).update(data);
+        toast("Class change updated", "success");
+      } else {
+        data.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+        await db.collection("classOverrides").add(data);
+        toast("Class change saved", "success");
+      }
+      closeModal();
+    } catch (err) {
+      toast("Couldn't save class change: " + (err.message || err), "error");
+    }
+  }
+
+  async function deleteClassChange(id) {
+    try {
+      await db.collection("classOverrides").doc(id).delete();
+      toast("Class change removed", "success");
+      closeModal();
+    } catch (err) {
+      toast("Couldn't delete class change: " + (err.message || err), "error");
     }
   }
 
@@ -2633,7 +3160,7 @@
       }
       closeModal();
     } catch (err) {
-      toast("Couldn't save course", "error");
+      toast("Couldn't save course: " + (err.message || err), "error");
     }
   }
 
@@ -2643,27 +3170,7 @@
       toast("Course removed", "success");
       closeModal();
     } catch (err) {
-      toast("Couldn't delete course", "error");
-    }
-  }
-
-  /* --- GPA Private Memo --- */
-  async function saveGpaMemo(e) {
-    e.preventDefault();
-    const uid = getMyUid();
-    if (!uid) return;
-    const data = {
-      ownerUid: uid,
-      gpaTarget: $("gpaTargetInput").value.trim(),
-      gpaCurrent: $("gpaCurrentInput").value.trim(),
-      gpaMemo: $("gpaMemoInput").value.trim(),
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    };
-    try {
-      await db.collection("privateSettings").doc(uid).set(data, { merge: true });
-      toast("Private memo saved", "success");
-    } catch (err) {
-      toast("Couldn't save memo", "error");
+      toast("Couldn't delete course: " + (err.message || err), "error");
     }
   }
 
@@ -2695,187 +3202,7 @@
       toast("Profile updated", "success");
       closeModal();
     } catch (err) {
-      toast("Couldn't update profile", "error");
-    }
-  }
-
-  /* --- Sample Starter Data --- */
-  async function loadExampleData() {
-    const uid = getMyUid();
-    if (!uid || loadingExample) return;
-    loadingExample = true;
-    try {
-      const now = new Date();
-      let semId = state.selectedSemesterId;
-      const batch = db.batch();
-
-      if (!semId || !state.mySemesters.some((s) => s.id === semId)) {
-        const semRef = db.collection("semesters").doc();
-        semId = semRef.id;
-        state.mySemesters.forEach((s) => {
-          if (s.isActive) batch.update(db.collection("semesters").doc(s.id), { isActive: false });
-        });
-        batch.set(semRef, {
-          ownerUid: uid,
-          name: "Sem 1 2026/2027",
-          startDate: toDateInputValue(addDays(now, -30)),
-          endDate: toDateInputValue(addDays(now, 90)),
-          isActive: true,
-          archived: false,
-          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-      }
-
-      const subj1Ref = db.collection("subjects").doc();
-      const subj2Ref = db.collection("subjects").doc();
-
-      batch.set(subj1Ref, {
-        ownerUid: uid,
-        semesterId: semId,
-        code: "CSC204",
-        name: "Data Structures",
-        credits: 3,
-        color: "#3B49DF",
-        lecturer: "Dr. Hafiz",
-        section: "G1",
-        links: [{ label: "e-Learning", url: "https://example.edu/lms" }],
-        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-
-      batch.set(subj2Ref, {
-        ownerUid: uid,
-        semesterId: semId,
-        code: "NET201",
-        name: "Computer Networks",
-        credits: 3,
-        color: "#0891B2",
-        lecturer: "Pn. Farah",
-        section: "S2",
-        links: [{ label: "Lab Drive", url: "https://example.edu/drive" }],
-        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-
-      const todayDay = now.getDay();
-      const altDay = (todayDay + 2) % 7;
-
-      const slots = [
-        { subjectId: subj1Ref.id, type: "Lecture", dayOfWeek: todayDay, startTime: "09:00", endTime: "11:00", room: "BK 3" },
-        { subjectId: subj2Ref.id, type: "Lab", dayOfWeek: todayDay, startTime: "14:00", endTime: "16:00", room: "Net Lab 2" },
-        { subjectId: subj1Ref.id, type: "Tutorial", dayOfWeek: altDay, startTime: "10:00", endTime: "11:00", room: "T4" },
-        { subjectId: subj2Ref.id, type: "Lecture", dayOfWeek: altDay, startTime: "15:00", endTime: "17:00", room: "Hall B" }
-      ];
-      slots.forEach((s) => {
-        batch.set(db.collection("timetableSlots").doc(), {
-          ownerUid: uid,
-          semesterId: semId,
-          ...s,
-          lecturer: "",
-          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-      });
-
-      const assessDoneRef = db.collection("assessments").doc();
-      const dues = [
-        {
-          ref: db.collection("assessments").doc(),
-          subjectId: subj1Ref.id,
-          type: "Lab",
-          mode: "Individual",
-          title: "Lab 3: Linked Lists Report",
-          dueDate: toDateInputValue(addDays(now, 1)),
-          dueTime: "23:59",
-          platform: "LMS Upload",
-          weightage: 10,
-          status: "In progress",
-          isPrivate: false,
-          checklist: [
-            { id: makeId(), text: "Export report as PDF", done: false },
-            { id: makeId(), text: "Attach source code .zip", done: false }
-          ],
-          notes: "Example item — edit or delete anytime."
-        },
-        {
-          ref: db.collection("assessments").doc(),
-          subjectId: subj2Ref.id,
-          type: "Quiz",
-          mode: "Individual",
-          title: "Quiz 1: OSI & TCP/IP Layers",
-          dueDate: toDateInputValue(addDays(now, 2)),
-          dueTime: "10:00",
-          platform: "Room B3 (In-person)",
-          weightage: 10,
-          status: "Not started",
-          isPrivate: false,
-          checklist: [
-            { id: makeId(), text: "Bring student card & pen", done: false },
-            { id: makeId(), text: "Revise Ch 1–3 slides", done: false }
-          ],
-          notes: "Closed book, 30 minutes."
-        },
-        {
-          ref: db.collection("assessments").doc(),
-          subjectId: subj1Ref.id,
-          type: "Presentation",
-          mode: "Group",
-          title: "Mini Project Pitch",
-          dueDate: toDateInputValue(addDays(now, 5)),
-          dueTime: "14:30",
-          platform: "Lecture Hall A",
-          weightage: 15,
-          status: "Not started",
-          isPrivate: false,
-          checklist: [{ id: makeId(), text: "Upload final slides", done: false }],
-          notes: "5 min pitch + 3 min Q&A."
-        },
-        {
-          ref: assessDoneRef,
-          subjectId: subj2Ref.id,
-          type: "Assignment",
-          mode: "Individual",
-          title: "Subnetting Practice Sheet",
-          dueDate: toDateInputValue(addDays(now, -2)),
-          dueTime: "23:59",
-          platform: "Hardcopy",
-          weightage: 5,
-          status: "Submitted / Done",
-          isPrivate: false,
-          checklist: [],
-          notes: "Sample completed task with a private score."
-        }
-      ];
-
-      dues.forEach((d) => {
-        const ref = d.ref;
-        const copy = { ...d };
-        delete copy.ref;
-        batch.set(ref, {
-          ownerUid: uid,
-          semesterId: semId,
-          ...copy,
-          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-      });
-
-      batch.set(db.collection("privateScores").doc(assessDoneRef.id), {
-        ownerUid: uid,
-        assessmentId: assessDoneRef.id,
-        score: "9/10",
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-
-      await batch.commit();
-      state.selectedSemesterId = semId;
-      await syncProfileActiveSemester();
-      toast("Example subjects, classes & dues loaded!", "success");
-    } catch (err) {
-      toast("Couldn't load example data: " + (err.message || err), "error");
-    } finally {
-      loadingExample = false;
+      toast("Couldn't update profile: " + (err.message || err), "error");
     }
   }
 
@@ -2925,7 +3252,6 @@
      EVENT BINDINGS
      ========================================================= */
   function bindEvents() {
-    // Online / offline listeners
     window.addEventListener("online", updateNetworkStatus);
     window.addEventListener("offline", updateNetworkStatus);
 
@@ -2961,10 +3287,19 @@
     $("dashQuickAddBtn").addEventListener("click", () => openModal("quickAddModal"));
     $("dashSemesterPill").addEventListener("click", openSemesterModal);
     $("dashSetupSemBtn").addEventListener("click", openSemesterModal);
-    $("dashLoadExampleBtn").addEventListener("click", loadExampleData);
     $("dashOpenTimetableBtn").addEventListener("click", () => {
       state.moreSubView = "timetable";
       switchTab("more");
+    });
+    $("dashAddClassChangeBtn").addEventListener("click", () => {
+      const targetDateStr = toDateInputValue(addDays(new Date(), state.dashDayOffset || 0));
+      openClassChangeModal({ date: targetDateStr });
+    });
+    $("dashDayTabs").addEventListener("click", (e) => {
+      const tab = e.target.closest("[data-dash-day]");
+      if (!tab) return;
+      state.dashDayOffset = parseInt(tab.dataset.dashDay, 10) || 0;
+      renderDashboardClasses();
     });
     $("dashOpenFriendsBtn").addEventListener("click", () => switchTab("friends"));
 
@@ -2995,7 +3330,8 @@
       btn.addEventListener("click", () => {
         const kind = btn.dataset.quickAdd;
         closeModal();
-        if (kind === "assessment") openAssessmentModal();
+        if (kind === "classChange") openClassChangeModal();
+        else if (kind === "assessment") openAssessmentModal();
         else if (kind === "subject") openSubjectModal();
         else if (kind === "timetable") openTimetableModal();
         else if (kind === "semester") openSemesterModal();
@@ -3010,7 +3346,6 @@
     $("openSemestersBtn").addEventListener("click", openSemesterModal);
     $("addSubjectBtn").addEventListener("click", () => openSubjectModal());
     $("emptyAddSemBtn").addEventListener("click", openSemesterModal);
-    $("loadExampleBtn").addEventListener("click", loadExampleData);
 
     document.querySelectorAll("#subjectsFilterRow .filter-chip").forEach((chip) => {
       chip.addEventListener("click", () => {
@@ -3040,6 +3375,9 @@
     });
     $("calAddDueBtn").addEventListener("click", () => {
       openAssessmentModal({ dueDate: state.calSelectedDate });
+    });
+    $("calAddClassChangeBtn").addEventListener("click", () => {
+      openClassChangeModal({ date: state.calSelectedDate });
     });
     document.querySelectorAll("#calFilterBar .filter-chip").forEach((chip) => {
       chip.addEventListener("click", () => {
@@ -3088,14 +3426,16 @@
       btn.addEventListener("click", () => showMoreSubView(null));
     });
     $("editProfileBtn").addEventListener("click", openProfileModal);
-    $("moreSemestersBtn").addEventListener("click", openSemesterModal);
-    $("moreLoadExampleBtn").addEventListener("click", loadExampleData);
     $("signOutBtn").addEventListener("click", async () => {
       if (!auth) return;
       await auth.signOut();
       toast("Signed out");
     });
     $("addTimetableSlotBtn").addEventListener("click", () => openTimetableModal());
+    $("ttAddClassChangeBtn").addEventListener("click", () => {
+      const nextDate = getNextDateForWeekday(state.ttSelectedDay);
+      openClassChangeModal({ date: state.ttViewMode === "day" ? nextDate : "" });
+    });
     $("ttViewDayBtn").addEventListener("click", () => {
       state.ttViewMode = "day";
       renderTimetableSection();
@@ -3105,7 +3445,6 @@
       renderTimetableSection();
     });
     $("addPlanCourseBtn").addEventListener("click", () => openPlannerModal());
-    $("gpaNoteForm").addEventListener("submit", saveGpaMemo);
 
     // Forms & Modal dynamic buttons
     $("semesterForm").addEventListener("submit", saveSemester);
@@ -3163,9 +3502,57 @@
     });
 
     $("timetableForm").addEventListener("submit", saveTimetableSlot);
+    $("ttChangeOneDateBtn").addEventListener("click", () => {
+      const slotId = $("ttEditId").value;
+      const date = state.ttContextDate || "";
+      if (slotId) openClassChangeModal({ slotId, date });
+    });
     wireTwoTapDelete($("ttDeleteBtn"), "Delete", () => {
       const id = $("ttEditId").value;
       if (id) deleteTimetableSlot(id);
+    });
+
+    $("classChangeForm").addEventListener("submit", saveClassChange);
+    $("ccActionSelect").addEventListener("change", () => {
+      updateClassChangeFields();
+      const slot = state.myTimetable.find((s) => s.id === $("ccSlotSelect").value);
+      const action = $("ccActionSelect").value;
+      if (action === "rescheduled" && !$("ccNewDateInput").value) {
+        $("ccNewDateInput").value = $("ccOriginalDateInput").value;
+      }
+      if (slot && (action === "online" || action === "rescheduled")) {
+        if (!$("ccNewStartInput").value) $("ccNewStartInput").value = slot.startTime || "08:00";
+        if (!$("ccNewEndInput").value) $("ccNewEndInput").value = slot.endTime || "10:00";
+        if (action === "rescheduled" && !$("ccNewRoomInput").value) {
+          $("ccNewRoomInput").value = slot.room || "";
+        } else if (action === "online" && $("ccNewRoomInput").value === (slot.room || "")) {
+          $("ccNewRoomInput").value = "";
+        }
+      }
+    });
+    $("ccSlotSelect").addEventListener("change", () => {
+      if ($("ccEditId").value) return;
+      const slot = state.myTimetable.find((s) => s.id === $("ccSlotSelect").value);
+      if (!slot) return;
+      if (!ccDateLocked) {
+        const nextDate = getNextDateForWeekday(slot.dayOfWeek);
+        $("ccOriginalDateInput").value = nextDate;
+        if ($("ccActionSelect").value === "rescheduled") {
+          $("ccNewDateInput").value = nextDate;
+        }
+      }
+      $("ccNewStartInput").value = slot.startTime || "08:00";
+      $("ccNewEndInput").value = slot.endTime || "10:00";
+      if ($("ccActionSelect").value === "rescheduled") {
+        $("ccNewRoomInput").value = slot.room || "";
+      }
+    });
+    $("ccOriginalDateInput").addEventListener("change", () => {
+      ccDateLocked = true;
+    });
+    wireTwoTapDelete($("ccDeleteBtn"), "Delete", () => {
+      const id = $("ccEditId").value;
+      if (id) deleteClassChange(id);
     });
 
     $("plannerForm").addEventListener("submit", savePlannedCourse);
@@ -3205,9 +3592,14 @@
         openAssessmentModal({ subjectId: addDueSubj.dataset.addDueSubj });
         return;
       }
+      const editOverride = e.target.closest("[data-edit-override]");
+      if (editOverride) {
+        openClassChangeModal({ editId: editOverride.dataset.editOverride });
+        return;
+      }
       const editSlot = e.target.closest("[data-edit-slot]");
       if (editSlot) {
-        openTimetableModal(editSlot.dataset.editSlot);
+        openTimetableModal(editSlot.dataset.editSlot, editSlot.dataset.slotDate || "");
         return;
       }
       const ttDay = e.target.closest("[data-tt-day]");
@@ -3265,6 +3657,25 @@
       const semArch = e.target.closest("[data-sem-archive]");
       if (semArch) {
         toggleArchiveSemester(semArch.dataset.semArchive);
+        return;
+      }
+      const semDel = e.target.closest("[data-sem-delete]");
+      if (semDel) {
+        const semId = semDel.dataset.semDelete;
+        if (armedSemDeleteId === semId) {
+          clearArmedSemDelete();
+          deleteSemester(semId);
+        } else {
+          clearArmedSemDelete();
+          armedSemDeleteId = semId;
+          renderSemesterModalList();
+          armedSemDeleteTimer = setTimeout(() => {
+            clearArmedSemDelete();
+            if (!$("semesterModal").classList.contains("hidden")) {
+              renderSemesterModalList();
+            }
+          }, 3800);
+        }
         return;
       }
       const semEdit = e.target.closest("[data-sem-edit]");
