@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F3F4F8" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F1220" />
-  <meta name="description" content="Track university semesters, subjects, deadlines, quizzes, class schedules, and friends' days." />
+  <meta name="description" content="Track university semesters, subjects, deadlines, quizzes, class schedules, events, and friends' days." />
 
   <!-- PWA & iOS Installability -->
   <meta name="mobile-web-app-capable" content="yes" />
@@ -201,7 +201,7 @@
       <section id="view-dashboard" class="view is-active" aria-labelledby="dashGreeting">
         <header class="view-header">
           <div class="view-header__text">
-            <p id="dashDate" class="eyebrow">Mon, 21 Dec 2026</p>
+            <p id="dashDate" class="eyebrow">Tue, 22 Dec 2026</p>
             <h1 id="dashGreeting" class="view-title">Hi, Student</h1>
             <button type="button" id="dashSemesterPill" class="pill-chip pill-chip--accent">
               <span class="dot"></span>
@@ -237,6 +237,18 @@
             <span id="dashClassChangesBadge" class="badge badge--soon">0</span>
           </div>
           <div id="dashClassChangesList" class="stack-list stack-list--tight"></div>
+        </section>
+
+        <!-- Upcoming Events & Cuti Card -->
+        <section id="dashEventsCard" class="card card--events hidden" aria-labelledby="dashEventsTitle">
+          <div class="card__header">
+            <div>
+              <h2 id="dashEventsTitle" class="card__title">Events &amp; Cuti</h2>
+              <p class="card__sub">Breaks, registration &amp; meetings (next 7 days)</p>
+            </div>
+            <span id="dashEventsBadge" class="badge badge--event">0</span>
+          </div>
+          <div id="dashEventsList" class="stack-list stack-list--tight"></div>
         </section>
 
         <!-- "Don't Miss Out" Urgent Card -->
@@ -386,6 +398,7 @@
           <button type="button" class="filter-chip is-active" data-cal-filter="all">All</button>
           <button type="button" class="filter-chip" data-cal-filter="assignments">Assignments</button>
           <button type="button" class="filter-chip" data-cal-filter="exams">Quizzes / Exams</button>
+          <button type="button" class="filter-chip" data-cal-filter="events">Events</button>
         </div>
 
         <!-- Month Grid Card -->
@@ -396,6 +409,7 @@
               <span class="legend-item"><i class="dot dot--assignment"></i>Due</span>
               <span class="legend-item"><i class="dot dot--exam"></i>Quiz/Exam</span>
               <span class="legend-item"><i class="dot dot--presentation"></i>Present</span>
+              <span class="legend-item"><i class="dot dot--event"></i>Event</span>
             </div>
           </div>
           <div class="cal-weekdays" aria-hidden="true">
@@ -409,12 +423,17 @@
           <div class="card__header">
             <div>
               <h2 id="calAgendaTitle" class="card__title">Selected day</h2>
-              <p id="calAgendaSub" class="card__sub">Classes and deadlines</p>
+              <p id="calAgendaSub" class="card__sub">Events, classes and deadlines</p>
             </div>
             <div class="dash-class-actions">
+              <button type="button" id="calAddEventBtn" class="btn btn--secondary btn--xs">+ Event</button>
               <button type="button" id="calAddClassChangeBtn" class="btn btn--secondary btn--xs">+ Change</button>
               <button type="button" id="calAddDueBtn" class="btn btn--secondary btn--xs">+ Due</button>
             </div>
+          </div>
+          <div class="agenda-block">
+            <h3 class="agenda-label">Events &amp; Cuti</h3>
+            <div id="calAgendaEvents" class="stack-list stack-list--tight"></div>
           </div>
           <div class="agenda-block">
             <h3 class="agenda-label">Classes</h3>
@@ -428,7 +447,7 @@
       </section>
 
       <!-- =========================================
-           VIEW 4: FRIENDS (READ-ONLY VIEWER + FREE TIME)
+           VIEW 4: FRIENDS (READ-ONLY VIEWER)
            ========================================= -->
       <section id="view-friends" class="view" aria-labelledby="friendsViewTitle">
         <!-- Sub-view A: Circle Hub -->
@@ -436,47 +455,9 @@
           <header class="view-header">
             <div class="view-header__text">
               <h1 id="friendsViewTitle" class="view-title">Friends</h1>
-              <p class="view-subtitle">View-only days, schedules &amp; shared free time</p>
+              <p class="view-subtitle">View-only days, classes &amp; schedules</p>
             </div>
-            <button type="button" id="openFreeTimeBtn" class="btn btn--primary btn--sm" aria-expanded="false">
-              Free time
-            </button>
           </header>
-
-          <!-- Common Free Time Finder -->
-          <section id="freeTimePanel" class="card card--accent-soft hidden" aria-labelledby="freeTimeTitle">
-            <div class="card__header">
-              <div>
-                <h2 id="freeTimeTitle" class="card__title">Common Free Time Finder</h2>
-                <p class="card__sub">Pick 2+ people to highlight open blocks (08:00 – 20:00)</p>
-              </div>
-              <button type="button" id="closeFreeTimeBtn" class="icon-btn icon-btn--ghost" aria-label="Close free time finder">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M18 6 6 18M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-            <div id="freeTimeMemberChips" class="chip-wrap" role="group" aria-label="Select people to compare"></div>
-            <div class="inline-controls inline-controls--spaced">
-              <select id="freeTimeDaySelect" class="select-pill" aria-label="Filter day">
-                <option value="all">Mon – Fri (Whole week)</option>
-                <option value="1">Monday</option>
-                <option value="2">Tuesday</option>
-                <option value="3">Wednesday</option>
-                <option value="4">Thursday</option>
-                <option value="5">Friday</option>
-                <option value="6">Saturday</option>
-                <option value="0">Sunday</option>
-              </select>
-              <select id="freeTimeMinGap" class="select-pill" aria-label="Minimum free duration">
-                <option value="30">30 min+</option>
-                <option value="60" selected>1 hr+</option>
-                <option value="90">1.5 hr+</option>
-                <option value="120">2 hr+</option>
-              </select>
-            </div>
-            <div id="freeTimeResults" class="free-time-results"></div>
-          </section>
 
           <div class="field field--compact">
             <input type="search" id="friendsSearchInput" placeholder="Search friends by name or username…" aria-label="Search friends" />
@@ -744,6 +725,10 @@
             <span class="menu-row__body"><strong>New Assessment / Due</strong><small>Assignment, test, quiz, project, exam…</small></span>
             <span class="menu-row__chev">+</span>
           </button>
+          <button type="button" class="menu-row" data-quick-add="event">
+            <span class="menu-row__body"><strong>Event / Reminder</strong><small>Registration, cuti / break, group or mentor meeting</small></span>
+            <span class="menu-row__chev">+</span>
+          </button>
           <button type="button" class="menu-row" data-quick-add="subject">
             <span class="menu-row__body"><strong>New Subject</strong><small>Course code, credits, color &amp; links</small></span>
             <span class="menu-row__chev">+</span>
@@ -930,6 +915,77 @@
         <div class="sheet__footer">
           <button type="button" id="assessDeleteBtn" class="btn btn--danger-soft btn--sm hidden">Delete</button>
           <button type="submit" id="assessSubmitBtn" class="btn btn--primary btn--sm">Save assessment</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Event / Reminder Modal -->
+    <div id="eventModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="eventModalTitle">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__header">
+        <h2 id="eventModalTitle" class="sheet__title">Add Event / Reminder</h2>
+        <button type="button" class="icon-btn icon-btn--ghost" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <form id="eventForm" class="sheet__body form-stack">
+        <input type="hidden" id="eventEditId" />
+        <div class="field">
+          <label for="eventCategorySelect">Category</label>
+          <select id="eventCategorySelect" required>
+            <option value="Registration / Admin">Registration / Admin</option>
+            <option value="Cuti / Break">Cuti / Break</option>
+            <option value="Meeting">Meeting</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="eventTitleInput">Title</label>
+          <input type="text" id="eventTitleInput" placeholder="e.g. Next-sem registration opens, Cuti Raya, Group meeting" required maxlength="90" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="eventStartDateInput">Start date</label>
+            <input type="date" id="eventStartDateInput" required />
+          </div>
+          <div class="field">
+            <label for="eventEndDateInput">End date (optional)</label>
+            <input type="date" id="eventEndDateInput" />
+          </div>
+        </div>
+        <label class="toggle-row toggle-row--card">
+          <div>
+            <strong>All-day event</strong>
+            <small>Turn on for cuti, breaks, or full-day dates</small>
+          </div>
+          <input type="checkbox" id="eventAllDayToggle" />
+        </label>
+        <div id="eventTimeWrap" class="field-row">
+          <div class="field">
+            <label for="eventStartTimeInput">Start time (opt.)</label>
+            <input type="time" id="eventStartTimeInput" />
+          </div>
+          <div class="field">
+            <label for="eventEndTimeInput">End time (opt.)</label>
+            <input type="time" id="eventEndTimeInput" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="eventLocationInput">Location / Link (optional)</label>
+          <input type="text" id="eventLocationInput" placeholder="e.g. Library L2, Google Meet, registration portal" maxlength="120" />
+        </div>
+        <div class="field">
+          <label for="eventNotesInput">Notes (optional)</label>
+          <textarea id="eventNotesInput" rows="2" placeholder="Agenda, reminders, documents to prepare…"></textarea>
+        </div>
+        <label class="toggle-row toggle-row--card">
+          <div>
+            <strong>Keep private</strong>
+            <small>Hide this event completely from friends</small>
+          </div>
+          <input type="checkbox" id="eventPrivateToggle" />
+        </label>
+        <div class="sheet__footer">
+          <button type="button" id="eventDeleteBtn" class="btn btn--danger-soft btn--sm hidden">Delete</button>
+          <button type="submit" id="eventSubmitBtn" class="btn btn--primary btn--sm">Save event</button>
         </div>
       </form>
     </div>
