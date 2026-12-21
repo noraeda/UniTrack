@@ -2412,3 +2412,151 @@ a:focus-visible {
     background: var(--bg);
   }
 }
+
+
+/* =========================================================
+   CLASS CHANGES (CANCELLED / ONLINE / RESCHEDULED)
+   ========================================================= */
+.dash-class-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dash-day-tabs {
+  margin: 0 0 12px;
+}
+
+.card--class-changes {
+  border-left: 3.5px solid #D97706;
+}
+
+/* Badges & Calendar Dot */
+.badge--online {
+  background: rgba(8, 145, 178, 0.14);
+  color: #0E7490;
+}
+
+.badge--moved {
+  background: rgba(217, 119, 6, 0.14);
+  color: #B45309;
+}
+
+.dot--change {
+  background: #D97706;
+}
+
+/* Two-tap delete confirmation state */
+.btn--danger-solid {
+  background: #DC2626;
+  color: #FFFFFF;
+  border: 1px solid #DC2626;
+}
+
+.btn--danger-solid:hover,
+.btn--danger-solid:active {
+  background: #B91C1C;
+  border-color: #B91C1C;
+}
+
+/* Clickable Class Change Cards */
+.class-change-row {
+  border-left: 3.5px solid #D97706;
+}
+
+.class-change-row--cancelled {
+  border-left-color: #DC2626;
+}
+
+.class-change-row--online {
+  border-left-color: #0891B2;
+}
+
+.class-change-row--rescheduled {
+  border-left-color: #D97706;
+}
+
+button.class-change-row,
+button.class-item {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+/* Effective Class Strip States */
+.class-item__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.class-item--cancelled,
+.class-item--moved {
+  opacity: 0.72;
+}
+
+.class-item--cancelled .class-item__title > span:first-child,
+.class-item--moved .class-item__title > span:first-child {
+  text-decoration: line-through;
+}
+
+.class-item--online {
+  background: rgba(8, 145, 178, 0.08);
+  border-color: rgba(8, 145, 178, 0.25);
+}
+
+.class-item--rescheduled {
+  background: rgba(217, 119, 6, 0.08);
+  border-color: rgba(217, 119, 6, 0.25);
+}
+
+.class-item__note {
+  margin-top: 3px;
+  font-size: 0.76rem;
+  font-style: italic;
+  opacity: 0.85;
+}
+
+/* Keep card header clean on narrow phones */
+#todayClassesCard .card__header,
+#calAgendaCard .card__header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Dark Mode Adjustments */
+@media (prefers-color-scheme: dark) {
+  .card--class-changes {
+    border-left-color: #FBBF24;
+  }
+
+  .badge--online {
+    background: rgba(34, 211, 238, 0.16);
+    color: #67E8F9;
+  }
+
+  .badge--moved {
+    background: rgba(251, 191, 36, 0.16);
+    color: #FCD34D;
+  }
+
+  .dot--change {
+    background: #FBBF24;
+  }
+
+  .class-item--online {
+    background: rgba(34, 211, 238, 0.1);
+    border-color: rgba(34, 211, 238, 0.26);
+  }
+
+  .class-item--rescheduled {
+    background: rgba(251, 191, 36, 0.1);
+    border-color: rgba(251, 191, 36, 0.26);
+  }
+}
