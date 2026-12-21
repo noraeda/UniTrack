@@ -2560,3 +2560,437 @@ button.class-item {
     border-color: rgba(251, 191, 36, 0.26);
   }
 }
+
+/* =========================================================
+   MOBILE & iOS SAFARI RESPONSIVE FIXES
+   (Fixes overlapping date/time/select boxes & tight layouts)
+   ========================================================= */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Stop flex/grid children from pushing past their column */
+.app-shell,
+.main-content,
+.view,
+.view-header__text,
+.card,
+.subject-card,
+.subject-card__body,
+.subject-card__info,
+.planner-card,
+.friend-card,
+.friend-card__body,
+.friend-hero__meta,
+.due-row,
+.due-row__body,
+.class-item,
+.class-item__body,
+.sem-row,
+.sem-row__info,
+.profile-card__info,
+.menu-row__body,
+.field {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Wrap long names, notes, codes, rooms, and URLs safely */
+.card__title,
+.card__sub,
+.subject-card__title,
+.subject-card__meta,
+.planner-card__name,
+.due-row__title,
+.due-row__preview,
+.class-item__title,
+.class-item__meta,
+.class-item__note,
+.friend-card__meta,
+.friend-card__note,
+.sem-row__info strong,
+.sem-row__info small,
+.profile-card__note {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Normalize ALL form inputs, date/time pickers & dropdowns */
+.field input:not([type="checkbox"]):not([type="radio"]),
+.field select,
+.field textarea,
+.select-pill {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.field input:not([type="checkbox"]):not([type="radio"]),
+.field select {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  line-height: 44px;
+}
+
+.field input[type="date"],
+.field input[type="time"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 44px;
+  min-height: 44px;
+  padding: 10px 12px;
+  line-height: 22px;
+  text-align: left;
+}
+
+/* Keep iOS Safari date/time value neatly aligned & shrinkable */
+.field input[type="date"]::-webkit-date-and-time-value,
+.field input[type="time"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-width: 0;
+  margin: 0;
+}
+
+.field input[type="date"]::-webkit-datetime-edit,
+.field input[type="time"]::-webkit-datetime-edit {
+  display: inline-block;
+  padding: 0;
+  min-width: 0;
+}
+
+/* Consistent dropdown arrow that never collides with text */
+.field select,
+.select-pill {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .field select,
+  .select-pill {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23CBD5E1' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+}
+
+.field textarea {
+  height: auto;
+  min-height: 84px;
+  padding: 10px 12px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+/* Keep username suffix & password eye icon neatly contained */
+.input-with-suffix,
+.input-with-action {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.input-with-suffix input,
+.input-with-action input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.input-suffix {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* Grid-based paired fields so boxes NEVER touch or overlap */
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: end;
+  width: 100%;
+}
+
+.field-row > .field {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+.field-row:has(.field--narrow) {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+}
+
+/* Consistent wrapping for headers, action rows, chips & badges */
+.card__header,
+.detail-topbar,
+.section-headline,
+.inline-controls,
+.btn-row,
+.dash-class-actions,
+.subject-card__actions,
+.due-row__top,
+.due-row__meta,
+.friend-card__top,
+.planner-card__top,
+.planner-card__actions,
+.cal-month-bar,
+.cal-legend {
+  flex-wrap: wrap;
+}
+
+.select-pill {
+  width: auto;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cal-weekdays,
+.cal-grid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.cal-cell {
+  min-width: 0;
+}
+
+.class-item {
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.class-item__time {
+  flex: 0 0 52px;
+  min-width: 52px;
+}
+
+.h-scroll-chips,
+.segmented--scroll,
+.filter-chips,
+.day-strip,
+.week-grid-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Mount points from add-on scripts */
+#alertsBannerMount,
+#plannerUpgradesMount {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* =========================================================
+   PHONE BREAKPOINT (iPhone / Android <= 560px)
+   ========================================================= */
+@media (max-width: 560px) {
+  /* Prevent iOS Safari auto-zoom when tapping any input */
+  .field input:not([type="checkbox"]):not([type="radio"]),
+  .field select,
+  .field textarea,
+  .select-pill {
+    font-size: 16px;
+  }
+
+  /* Bottom sheet fits cleanly above keyboard & iPhone Home bar */
+  .modal-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+
+  .sheet {
+    width: 100%;
+    max-width: 100%;
+    max-height: 90dvh;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .sheet__header {
+    padding: 12px 16px;
+    gap: 10px;
+  }
+
+  .sheet__body {
+    padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sheet__footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: flex-end;
+    align-items: center;
+    padding-top: 8px;
+  }
+
+  .sheet__footer > .btn {
+    min-height: 42px;
+  }
+
+  /* Stack any row containing a date input so full text fits (Original date / What changed?, Due date / Time, Start / End date) */
+  .field-row:has(input[type="date"]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  /* Subject quick-link rows: wrap cleanly instead of squishing URL box */
+  .dynamic-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .dynamic-row .link-label-inp {
+    flex: 1 1 120px !important;
+    min-width: 0;
+  }
+
+  .dynamic-row .link-url-inp {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  .dynamic-row .remove-row-btn {
+    flex: 0 0 40px;
+    height: 40px;
+  }
+
+  /* Headers & card spacing */
+  .view-header {
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .view-header__text {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+
+  .view-header > .btn,
+  .view-header > .icon-btn {
+    flex-shrink: 0;
+  }
+
+  .card__header {
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  .dash-class-actions {
+    gap: 6px;
+  }
+
+  .inline-controls {
+    gap: 8px;
+  }
+
+  /* Keep Subject card title & Edit / + Due buttons from colliding */
+  .subject-card__head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .subject-card__actions {
+    gap: 6px;
+  }
+
+  /* Semester manager rows: stack buttons neatly underneath */
+  .sem-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .sem-row__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* Calendar cells tighter on narrow screens so Sunday never clips */
+  .cal-cell {
+    padding: 6px 2px;
+    min-height: 44px;
+  }
+
+  .cal-month-bar {
+    gap: 6px;
+  }
+
+  .cal-legend {
+    gap: 6px 10px;
+  }
+
+  /* Segmented tabs keep labels readable without overflowing */
+  .segmented__btn {
+    min-width: 0;
+    padding-left: 8px;
+    padding-right: 8px;
+    font-size: 0.84rem;
+  }
+
+  /* Friends hero & card spacing */
+  .friend-card,
+  .friend-hero {
+    gap: 10px;
+  }
+
+  /* Planner cards */
+  .planner-card__grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+
+  /* Safe-area spacing above iPhone Home bar */
+  .bottom-nav {
+    padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .main-content {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Very narrow phones (<= 360px): stack ALL side-by-side form pairs */
+@media (max-width: 360px) {
+  .field-row,
+  .field-row:has(.field--narrow) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
