@@ -1,3 +1,5 @@
+index.html
+100%
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -28,6 +30,7 @@
   />
 
   <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./unitrack-alerts.css" />
 </head>
 <body>
 
@@ -223,6 +226,9 @@
             <button type="button" id="dashLoadExampleBtn" class="btn btn--secondary btn--sm">Load example subject</button>
           </div>
         </div>
+
+        <!-- Alerts & Changes Banner (Dashboard top — class overrides, dues, reg dates & clashes) -->
+        <div id="alertsBannerMount"></div>
 
         <!-- "Don't Miss Out" Urgent Card -->
         <section id="urgentCard" class="card card--urgent" aria-labelledby="urgentCardTitle">
@@ -673,6 +679,8 @@
             <span id="plannerTotalCredits" class="pill-chip pill-chip--accent">0 credits</span>
           </div>
           <p class="view-subtitle">Save target codes, backup sections &amp; preferred times for registration morning.</p>
+          <!-- Plan A/B Toggle, Clash Detector, Status Chips & Share Toggle -->
+          <div id="plannerUpgradesMount"></div>
           <div id="plannerList" class="stack-list"></div>
           <div id="plannerEmptyState" class="empty-state hidden">
             <h3>No planned courses yet</h3>
@@ -1165,6 +1173,8 @@
 
   <!-- App Configuration & Logic -->
   <script src="./config.js"></script>
+  <script src="./unitrack-alerts.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
+Displaying index.html.
