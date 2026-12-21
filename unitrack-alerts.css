@@ -1,7 +1,40 @@
-/* ===== UniTrack: Dashboard Alerts & Changes Banner ===== */
+/* ===== UniTrack: Dashboard Alerts, Overrides & Course Planner ===== */
+:root {
+  --ut-card-bg: #171B2E;
+  --ut-surface: rgba(255, 255, 255, 0.06);
+  --ut-border: #2A314D;
+  --ut-text: #F1F5F9;
+  --ut-muted: rgba(241, 245, 249, 0.72);
+  --ut-nav-bg: #0F1220;
+  --ut-green-bg: rgba(22, 163, 74, 0.2);
+  --ut-green-text: #86efac;
+  --ut-amber-bg: rgba(245, 158, 11, 0.18);
+  --ut-amber-text: #fde68a;
+  --ut-red-text: #fca5a5;
+  --ut-backdrop: rgba(0, 0, 0, 0.62);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --ut-card-bg: #FFFFFF;
+    --ut-surface: #F3F4F8;
+    --ut-border: #E2E6F0;
+    --ut-text: #111827;
+    --ut-muted: #4B5563;
+    --ut-nav-bg: #FFFFFF;
+    --ut-green-bg: rgba(22, 163, 74, 0.12);
+    --ut-green-text: #166534;
+    --ut-amber-bg: rgba(245, 158, 11, 0.15);
+    --ut-amber-text: #92400E;
+    --ut-red-text: #B91C1C;
+    --ut-backdrop: rgba(15, 18, 32, 0.48);
+  }
+}
+
 .ut-alerts-banner {
-  background: var(--card-bg, #151922);
-  border: 1px solid var(--border, #262c3a);
+  background: var(--ut-card-bg);
+  border: 1px solid var(--ut-border);
+  color: var(--ut-text);
   border-radius: 16px;
   padding: 14px;
   margin-bottom: 14px;
@@ -43,19 +76,20 @@
   border-radius: 12px;
   padding: 10px 12px;
   border-left: 4px solid #64748b;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--ut-surface);
+  color: var(--ut-text);
   font-size: 0.85rem;
 }
 
 .ut-alert-card.is-cancelled,
 .ut-alert-card.is-urgent {
   border-left-color: #ef4444;
-  background: rgba(239, 68, 68, 0.12);
+  background: rgba(239, 68, 68, 0.11);
 }
 
 .ut-alert-card.is-online {
   border-left-color: #3b82f6;
-  background: rgba(59, 130, 246, 0.12);
+  background: rgba(59, 130, 246, 0.11);
 }
 
 .ut-alert-card.is-room_changed,
@@ -85,24 +119,13 @@
 }
 
 .ut-badge.cancelled,
-.ut-badge.urgent {
-  background: #dc2626;
-}
-
-.ut-badge.online {
-  background: #2563eb;
-}
-
+.ut-badge.urgent { background: #dc2626; }
+.ut-badge.online { background: #2563eb; }
 .ut-badge.room_changed,
 .ut-badge.rescheduled,
 .ut-badge.replacement,
-.ut-badge.warn {
-  background: #d97706;
-}
-
-.ut-badge.locked {
-  background: #16a34a;
-}
+.ut-badge.warn { background: #d97706; }
+.ut-badge.locked { background: #16a34a; }
 
 .ut-alert-top {
   display: flex;
@@ -120,7 +143,7 @@
 
 .ut-alert-meta {
   font-size: 0.78rem;
-  opacity: 0.85;
+  color: var(--ut-muted);
   margin-top: 2px;
 }
 
@@ -132,9 +155,9 @@
 }
 
 .ut-btn {
-  border: 1px solid var(--border, #334155);
-  background: rgba(255, 255, 255, 0.06);
-  color: inherit;
+  border: 1px solid var(--ut-border);
+  background: var(--ut-surface);
+  color: var(--ut-text);
   border-radius: 8px;
   padding: 5px 10px;
   font-size: 0.75rem;
@@ -144,41 +167,31 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  font-family: inherit;
 }
 
-.ut-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.ut-btn.primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #fff;
-}
-
-.ut-btn.danger {
-  background: rgba(220, 38, 38, 0.18);
-  border-color: #dc2626;
-  color: #fecaca;
-}
-
+.ut-btn:hover { filter: brightness(0.96); }
+.ut-btn.primary,
 .ut-btn.active {
   background: #2563eb;
   border-color: #2563eb;
   color: #fff;
 }
+.ut-btn.danger {
+  background: rgba(220, 38, 38, 0.14);
+  border-color: #dc2626;
+  color: var(--ut-red-text);
+}
 
-/* Class card override styling inside Today's Schedule */
+/* Optional strike-through for cancelled class cards inside Today's Classes */
+.ut-slot-cancelled .class-title,
 .class-card.override-cancelled .class-title {
   text-decoration: line-through;
   opacity: 0.65;
 }
 
 /* Unread dot on Dashboard bottom-nav tab */
-.ut-nav-dot-host {
-  position: relative;
-}
-
+.ut-nav-dot-host { position: relative; }
 .ut-nav-dot {
   position: absolute;
   top: 4px;
@@ -187,45 +200,37 @@
   height: 9px;
   border-radius: 50%;
   background: #ef4444;
-  border: 2px solid var(--nav-bg, #0f131b);
+  border: 2px solid var(--ut-nav-bg);
   display: none;
 }
+.ut-nav-dot.show { display: block; }
 
-.ut-nav-dot.show {
-  display: block;
-}
-
-/* ===== Compact Override & RegEvent Modal ===== */
+/* ===== Compact Override & RegEvent Modals ===== */
 .ut-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.62);
+  background: var(--ut-backdrop);
   display: none;
   align-items: flex-end;
   justify-content: center;
   z-index: 9999;
   padding: 12px;
 }
-
-.ut-modal-backdrop.open {
-  display: flex;
-}
+.ut-modal-backdrop.open { display: flex; }
 
 .ut-modal {
   width: 100%;
   max-width: 460px;
-  background: var(--card-bg, #151922);
-  border: 1px solid var(--border, #262c3a);
+  background: var(--ut-card-bg);
+  color: var(--ut-text);
+  border: 1px solid var(--ut-border);
   border-radius: 18px;
   padding: 16px;
   max-height: 88vh;
   overflow-y: auto;
 }
 
-.ut-modal h3 {
-  margin: 0 0 10px;
-  font-size: 1rem;
-}
+.ut-modal h3 { margin: 0 0 10px; font-size: 1rem; }
 
 .ut-field {
   display: flex;
@@ -238,12 +243,13 @@
 .ut-field input,
 .ut-field select,
 .ut-field textarea {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border, #334155);
+  background: var(--ut-surface);
+  border: 1px solid var(--ut-border);
   border-radius: 10px;
-  color: inherit;
+  color: var(--ut-text);
   padding: 8px 10px;
   font-size: 0.86rem;
+  font-family: inherit;
 }
 
 .ut-row-2 {
@@ -264,7 +270,8 @@
 
 .ut-seg {
   display: inline-flex;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--ut-surface);
+  border: 1px solid var(--ut-border);
   border-radius: 10px;
   padding: 3px;
   gap: 3px;
@@ -275,26 +282,34 @@
   font-weight: 700;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(22, 163, 74, 0.18);
-  color: #86efac;
+  background: var(--ut-green-bg);
+  color: var(--ut-green-text);
 }
 
 .ut-credit-pill.warn {
-  background: rgba(245, 158, 11, 0.2);
-  color: #fde68a;
+  background: var(--ut-amber-bg);
+  color: var(--ut-amber-text);
 }
 
 .ut-course-row {
-  border: 1px solid var(--border, #262c3a);
+  border: 1px solid var(--ut-border);
   border-radius: 12px;
   padding: 10px 12px;
   margin-bottom: 8px;
-  background: var(--card-bg, #151922);
+  background: var(--ut-card-bg);
+  color: var(--ut-text);
 }
 
 .ut-course-row.has-clash {
   border-color: #ef4444;
   background: rgba(239, 68, 68, 0.1);
+}
+
+.ut-clash-text {
+  color: var(--ut-red-text);
+  font-size: 0.76rem;
+  font-weight: 700;
+  margin-top: 4px;
 }
 
 .ut-chip-group {
@@ -309,35 +324,17 @@
   font-weight: 600;
   padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid var(--border, #334155);
+  border: 1px solid var(--ut-border);
   background: transparent;
-  color: inherit;
+  color: var(--ut-text);
   cursor: pointer;
+  font-family: inherit;
 }
 
-.ut-chip.selected[data-status="Target"] {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #fff;
-}
-
-.ut-chip.selected[data-status="Backup Needed"] {
-  background: #d97706;
-  border-color: #d97706;
-  color: #fff;
-}
-
-.ut-chip.selected[data-status="Seat Full"] {
-  background: #dc2626;
-  border-color: #dc2626;
-  color: #fff;
-}
-
-.ut-chip.selected[data-status="Locked In"] {
-  background: #16a34a;
-  border-color: #16a34a;
-  color: #fff;
-}
+.ut-chip.selected[data-status="Target"] { background: #2563eb; border-color: #2563eb; color: #fff; }
+.ut-chip.selected[data-status="Backup Needed"] { background: #d97706; border-color: #d97706; color: #fff; }
+.ut-chip.selected[data-status="Seat Full"] { background: #dc2626; border-color: #dc2626; color: #fff; }
+.ut-chip.selected[data-status="Locked In"] { background: #16a34a; border-color: #16a34a; color: #fff; }
 
 .ut-compare-table {
   width: 100%;
@@ -348,14 +345,14 @@
 
 .ut-compare-table th,
 .ut-compare-table td {
-  border-bottom: 1px solid var(--border, #262c3a);
+  border-bottom: 1px solid var(--ut-border);
   padding: 7px 6px;
   text-align: left;
   vertical-align: top;
 }
 
 .ut-compare-match {
-  color: #86efac;
+  color: var(--ut-green-text);
   font-weight: 700;
 }
 
@@ -375,7 +372,4 @@
   pointer-events: none;
   transition: opacity 0.2s;
 }
-
-.ut-toast.show {
-  opacity: 1;
-}
+.ut-toast.show { opacity: 1; }
