@@ -218,15 +218,26 @@
         <!-- Onboarding Prompt (shown when no semester/subjects yet) -->
         <div id="dashOnboardingCard" class="card card--accent-soft hidden">
           <h2 class="card__title">Welcome to <span data-app-name>UniTrack</span></h2>
-          <p class="card__sub">Add your current semester and subjects to start tracking deadlines, quizzes, and your weekly timetable.</p>
+          <p class="card__sub">Start by adding your current semester and subjects.</p>
           <div class="btn-row">
             <button type="button" id="dashSetupSemBtn" class="btn btn--primary btn--sm">Add semester</button>
-            <button type="button" id="dashLoadExampleBtn" class="btn btn--secondary btn--sm">Load example subject</button>
           </div>
         </div>
 
-        <!-- Alerts & Changes Banner (Dashboard top — class overrides, dues, reg dates & clashes) -->
+        <!-- Alerts & Changes Banner mount -->
         <div id="alertsBannerMount"></div>
+
+        <!-- Upcoming Class Changes Card (Cancelled / Online / Rescheduled) -->
+        <section id="dashClassChangesCard" class="card card--class-changes hidden" aria-labelledby="dashClassChangesTitle">
+          <div class="card__header">
+            <div>
+              <h2 id="dashClassChangesTitle" class="card__title">Class Changes</h2>
+              <p class="card__sub">Cancelled, online &amp; moved classes (next 7 days)</p>
+            </div>
+            <span id="dashClassChangesBadge" class="badge badge--soon">0</span>
+          </div>
+          <div id="dashClassChangesList" class="stack-list stack-list--tight"></div>
+        </section>
 
         <!-- "Don't Miss Out" Urgent Card -->
         <section id="urgentCard" class="card card--urgent" aria-labelledby="urgentCardTitle">
@@ -274,14 +285,22 @@
           <div id="nextChecklistList" class="checklist-list"></div>
         </section>
 
-        <!-- Today's Classes Strip -->
+        <!-- Today / Tomorrow / Next Day Classes Card -->
         <section id="todayClassesCard" class="card" aria-labelledby="todayClassesTitle">
           <div class="card__header">
             <div>
-              <h2 id="todayClassesTitle" class="card__title">Today's classes</h2>
+              <h2 id="todayClassesTitle" class="card__title">Classes</h2>
               <p id="todayClassesSub" class="card__sub">Your schedule for today</p>
             </div>
-            <button type="button" id="dashOpenTimetableBtn" class="btn btn--text btn--sm">Edit</button>
+            <div class="dash-class-actions">
+              <button type="button" id="dashAddClassChangeBtn" class="btn btn--secondary btn--xs">+ Change</button>
+              <button type="button" id="dashOpenTimetableBtn" class="btn btn--text btn--sm">Edit</button>
+            </div>
+          </div>
+          <div id="dashDayTabs" class="segmented segmented--compact dash-day-tabs" role="tablist" aria-label="View classes by day">
+            <button type="button" class="segmented__btn is-active" role="tab" aria-selected="true" data-dash-day="0">Today</button>
+            <button type="button" class="segmented__btn" role="tab" aria-selected="false" data-dash-day="1">Tomorrow</button>
+            <button type="button" class="segmented__btn" role="tab" aria-selected="false" data-dash-day="2">Next day</button>
           </div>
           <div id="todayClassesList" class="class-strip"></div>
         </section>
@@ -341,11 +360,10 @@
               <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
             </svg>
           </div>
-          <h3>Add your semester &amp; subjects</h3>
-          <p>Start by creating your active semester, then add enrolled subjects, quizzes, labs, and deadlines.</p>
+          <h3>No semester or subjects yet</h3>
+          <p>Add your semester first, then add your own subjects, quizzes, labs, and deadlines.</p>
           <div class="btn-row btn-row--center">
             <button type="button" id="emptyAddSemBtn" class="btn btn--primary btn--sm">Add semester</button>
-            <button type="button" id="loadExampleBtn" class="btn btn--secondary btn--sm">Load example subject</button>
           </div>
         </div>
       </section>
@@ -404,7 +422,10 @@
               <h2 id="calAgendaTitle" class="card__title">Selected day</h2>
               <p id="calAgendaSub" class="card__sub">Classes and deadlines</p>
             </div>
-            <button type="button" id="calAddDueBtn" class="btn btn--secondary btn--xs">+ Add due</button>
+            <div class="dash-class-actions">
+              <button type="button" id="calAddClassChangeBtn" class="btn btn--secondary btn--xs">+ Change</button>
+              <button type="button" id="calAddDueBtn" class="btn btn--secondary btn--xs">+ Due</button>
+            </div>
           </div>
           <div class="agenda-block">
             <h3 class="agenda-label">Classes</h3>
@@ -518,7 +539,7 @@
       </section>
 
       <!-- =========================================
-           VIEW 5: MORE (TIMETABLE, PLANNER, GRADES, ACCOUNT)
+           VIEW 5: MORE (TIMETABLE, PLANNER, ACCOUNT)
            ========================================= -->
       <section id="view-more" class="view" aria-labelledby="moreViewTitle">
 
@@ -550,7 +571,7 @@
               </span>
               <span class="menu-row__body">
                 <strong>Weekly Timetable</strong>
-                <small>Lectures, labs, tutorials &amp; rooms</small>
+                <small>Lectures, labs &amp; class changes</small>
               </span>
               <span class="menu-row__chev" aria-hidden="true">›</span>
             </button>
@@ -566,34 +587,6 @@
               <span class="menu-row__body">
                 <strong>Next-Sem Course Planner</strong>
                 <small>Target codes, backups, credits &amp; quick copy</small>
-              </span>
-              <span class="menu-row__chev" aria-hidden="true">›</span>
-            </button>
-
-            <button type="button" class="menu-row" data-more-nav="grades">
-              <span class="menu-row__icon menu-row__icon--green" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3 3v18h18" />
-                  <path d="m19 9-5 5-4-4-3 3" />
-                </svg>
-              </span>
-              <span class="menu-row__body">
-                <strong>Carry Mark &amp; GPA Notes</strong>
-                <small>Private weightages, scores &amp; GPA memos</small>
-              </span>
-              <span class="menu-row__chev" aria-hidden="true">›</span>
-            </button>
-
-            <button type="button" id="moreSemestersBtn" class="menu-row">
-              <span class="menu-row__icon menu-row__icon--amber" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-                  <path d="m3.3 7 8.7 5 8.7-5M12 22V12" />
-                </svg>
-              </span>
-              <span class="menu-row__body">
-                <strong>Manage &amp; Archive Semesters</strong>
-                <small id="moreSemCountText">Switch active semester or archive past ones</small>
               </span>
               <span class="menu-row__chev" aria-hidden="true">›</span>
             </button>
@@ -618,15 +611,8 @@
             </p>
           </section>
 
-          <!-- Starter Data & Account Controls -->
+          <!-- App & Account Controls -->
           <div class="menu-group">
-            <button type="button" id="moreLoadExampleBtn" class="menu-row">
-              <span class="menu-row__body">
-                <strong>Load example subject &amp; dues</strong>
-                <small>Quickly populate sample data for testing</small>
-              </span>
-              <span class="menu-row__chev" aria-hidden="true">+</span>
-            </button>
             <div class="menu-row menu-row--static">
               <span class="menu-row__body">
                 <strong>Appearance</strong>
@@ -653,7 +639,10 @@
         <div id="moreTimetableSection" class="hidden">
           <div class="detail-topbar">
             <button type="button" class="btn btn--secondary btn--xs" data-more-back>← More</button>
-            <button type="button" id="addTimetableSlotBtn" class="btn btn--primary btn--xs">+ Class slot</button>
+            <div class="dash-class-actions">
+              <button type="button" id="ttAddClassChangeBtn" class="btn btn--secondary btn--xs">+ Change</button>
+              <button type="button" id="addTimetableSlotBtn" class="btn btn--primary btn--xs">+ Class slot</button>
+            </div>
           </div>
           <h2 class="view-title view-title--sm">Weekly Timetable</h2>
           <div class="inline-controls inline-controls--spaced">
@@ -664,6 +653,7 @@
           </div>
           <div id="ttDayStrip" class="day-strip" role="group" aria-label="Pick weekday"></div>
           <div id="ttContent" class="stack-list"></div>
+          <div id="ttChangesSection" class="stack-list" style="margin-top:12px;"></div>
         </div>
 
         <!-- More Sub-view: Next-Sem Course Planner -->
@@ -684,40 +674,6 @@
             <h3>No planned courses yet</h3>
             <p>Add subjects you plan to register next semester to track total credits and copy codes in one tap.</p>
           </div>
-        </div>
-
-        <!-- More Sub-view: Carry Mark & GPA Notes -->
-        <div id="moreGradesSection" class="hidden">
-          <div class="detail-topbar">
-            <button type="button" class="btn btn--secondary btn--xs" data-more-back>← More</button>
-            <span class="badge badge--private">Owner only</span>
-          </div>
-          <h2 class="view-title view-title--sm">Carry Mark &amp; GPA Notes</h2>
-          <p class="view-subtitle">Personal scores and GPA notes stay strictly private on your account.</p>
-
-          <div class="card">
-            <h3 class="card__title">Personal GPA / target memo</h3>
-            <form id="gpaNoteForm" class="form-stack">
-              <div class="field-row">
-                <div class="field">
-                  <label for="gpaTargetInput">Target GPA / CGPA</label>
-                  <input type="text" id="gpaTargetInput" placeholder="e.g. 3.70" maxlength="16" />
-                </div>
-                <div class="field">
-                  <label for="gpaCurrentInput">Current CGPA</label>
-                  <input type="text" id="gpaCurrentInput" placeholder="e.g. 3.55" maxlength="16" />
-                </div>
-              </div>
-              <div class="field">
-                <label for="gpaMemoInput">Private notes</label>
-                <textarea id="gpaMemoInput" rows="3" placeholder="Carry mark breakdown, retake reminders, scholarship threshold…"></textarea>
-              </div>
-              <button type="submit" id="saveGpaNoteBtn" class="btn btn--primary btn--sm">Save private memo</button>
-            </form>
-          </div>
-
-          <h3 class="section-label">Tracked carry marks by subject</h3>
-          <div id="gradesBreakdownList" class="stack-list"></div>
         </div>
 
       </section>
@@ -791,6 +747,10 @@
       </div>
       <div class="sheet__body">
         <div class="menu-group">
+          <button type="button" class="menu-row" data-quick-add="classChange">
+            <span class="menu-row__body"><strong>Class Change</strong><small>Cancel, move day/time, or switch to online</small></span>
+            <span class="menu-row__chev">+</span>
+          </button>
           <button type="button" class="menu-row" data-quick-add="assessment">
             <span class="menu-row__body"><strong>New Assessment / Due</strong><small>Quiz, lab, assignment, exam, report…</small></span>
             <span class="menu-row__chev">+</span>
@@ -800,7 +760,7 @@
             <span class="menu-row__chev">+</span>
           </button>
           <button type="button" class="menu-row" data-quick-add="timetable">
-            <span class="menu-row__body"><strong>New Class Slot</strong><small>Recurring weekly lecture, lab or tutorial</small></span>
+            <span class="menu-row__body"><strong>New Class Slot</strong><small>Recurring weekly lecture or lab</small></span>
             <span class="menu-row__chev">+</span>
           </button>
           <button type="button" class="menu-row" data-quick-add="semester">
@@ -975,10 +935,6 @@
             </select>
           </div>
         </div>
-        <div class="field">
-          <label for="assessScoreInput">Score / Mark (optional, private)</label>
-          <input type="text" id="assessScoreInput" placeholder="e.g. 18/20 or 85% (only visible to you)" maxlength="30" />
-        </div>
 
         <!-- "What to send / prepare" Checklist -->
         <div class="field">
@@ -1029,9 +985,6 @@
             <select id="ttTypeSelect">
               <option value="Lecture">Lecture</option>
               <option value="Lab">Lab</option>
-              <option value="Tutorial">Tutorial</option>
-              <option value="Seminar">Seminar</option>
-              <option value="Other">Other</option>
             </select>
           </div>
           <div class="field">
@@ -1067,9 +1020,70 @@
             <input type="text" id="ttLecturerInput" placeholder="Defaults to subject" maxlength="60" />
           </div>
         </div>
+        <button type="button" id="ttChangeOneDateBtn" class="btn btn--secondary btn--sm btn--block hidden">
+          Cancel / Move / Make Online (one date)
+        </button>
         <div class="sheet__footer">
           <button type="button" id="ttDeleteBtn" class="btn btn--danger-soft btn--sm hidden">Delete</button>
           <button type="submit" id="ttSubmitBtn" class="btn btn--primary btn--sm">Save class slot</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Class Change Modal (Cancel / Online / Reschedule) -->
+    <div id="classChangeModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="ccModalTitle">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__header">
+        <h2 id="ccModalTitle" class="sheet__title">Class Change</h2>
+        <button type="button" class="icon-btn icon-btn--ghost" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <form id="classChangeForm" class="sheet__body form-stack">
+        <input type="hidden" id="ccEditId" />
+        <div class="field">
+          <label for="ccSlotSelect">Class</label>
+          <select id="ccSlotSelect" required></select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="ccOriginalDateInput">Original date</label>
+            <input type="date" id="ccOriginalDateInput" required />
+          </div>
+          <div class="field">
+            <label for="ccActionSelect">What changed?</label>
+            <select id="ccActionSelect" required>
+              <option value="cancelled">Cancelled</option>
+              <option value="online">Online class</option>
+              <option value="rescheduled">Change day / time / room</option>
+            </select>
+          </div>
+        </div>
+        <div id="ccNewDateWrap" class="field hidden">
+          <label for="ccNewDateInput">New date</label>
+          <input type="date" id="ccNewDateInput" />
+        </div>
+        <div id="ccTimeRoomWrap" class="form-stack hidden">
+          <div class="field-row">
+            <div class="field">
+              <label for="ccNewStartInput">Start time</label>
+              <input type="time" id="ccNewStartInput" />
+            </div>
+            <div class="field">
+              <label for="ccNewEndInput">End time</label>
+              <input type="time" id="ccNewEndInput" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="ccNewRoomInput">Room / Online platform</label>
+            <input type="text" id="ccNewRoomInput" placeholder="e.g. Google Meet, MS Teams, BK 4" maxlength="60" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="ccNoteInput">Note / reason (optional)</label>
+          <input type="text" id="ccNoteInput" placeholder="e.g. Lecturer at conference, replacement class" maxlength="100" />
+        </div>
+        <div class="sheet__footer">
+          <button type="button" id="ccDeleteBtn" class="btn btn--danger-soft btn--sm hidden">Delete</button>
+          <button type="submit" id="ccSubmitBtn" class="btn btn--primary btn--sm">Save class change</button>
         </div>
       </form>
     </div>
@@ -1175,4 +1189,3 @@
   <script src="./app.js"></script>
 </body>
 </html>
-Displaying index.html.
