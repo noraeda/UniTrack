@@ -11,8 +11,6 @@
   const SUBJECT_COLORS = Array.isArray(CFG.subjectColors) && CFG.subjectColors.length
     ? CFG.subjectColors
     : ["#3B49DF", "#2563EB", "#0891B2", "#1E7E4A", "#B26A00", "#C62828", "#7C3AED", "#475569"];
-  const FT_START_MIN = (typeof CFG.freeTimeStartHour === "number" ? CFG.freeTimeStartHour : 8) * 60;
-  const FT_END_MIN = (typeof CFG.freeTimeEndHour === "number" ? CFG.freeTimeEndHour : 20) * 60;
 
   const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -37,6 +35,12 @@
   const EXAM_TYPES = new Set(["Quiz", "Test", "Final Exam", "Final Assessment", "Test / Midterm"]);
   const ASSIGNMENT_TYPES = new Set(["Assignment", "Project", "Report", "Other", "Lab"]);
   const ALLOWED_CLASS_TYPES = new Set(["Lecture", "Lab"]);
+  const ALLOWED_EVENT_CATEGORIES = new Set([
+    "Registration / Admin",
+    "Cuti / Break",
+    "Meeting",
+    "Other"
+  ]);
 
   /* =========================================================
      STATE
@@ -50,7 +54,9 @@
   let hasCacheOnlyData = false;
   let pendingSignupDisplayName = "";
   let ccDateLocked = false;
+  let eventAllDayTouched = false;
   let classOverridesWarned = false;
+  let eventsWarned = false;
   let armedSemDeleteId = "";
   let armedSemDeleteTimer = null;
 
@@ -64,15 +70,17 @@
     myAssessments: [],
     myTimetable: [],
     myClassOverrides: [],
+    myEvents: [],
     myPlans: [],
 
-    // Shared circle collections (non-private only for assessments)
+    // Shared circle collections (non-private only for assessments & events)
     usersMap: {},          // uid -> profile
     allSemesters: [],      // all semesters
     allSubjects: [],       // all subjects
     allTimetable: [],      // all timetableSlots
     allClassOverrides: [], // all classOverrides
     sharedAssessments: [], // assessments where isPrivate == false
+    sharedEvents: [],      // events where isPrivate == false
 
     // UI state
     activeTab: "dashboard",
@@ -88,8 +96,6 @@
     selectedFriendUid: null,
     friendDetailTab: "today",
     friendsSearch: "",
-    freeTimeOpen: false,
-    freeTimeMembers: new Set(),
 
     moreSubView: null, // null | "timetable" | "planner"
     ttViewMode: "day", // "day" | "grid"
@@ -119,6 +125,12 @@
     if (/^https?:\/\//i.test(trimmed)) return trimmed;
     if (/^(javascript|data|vbscript):/i.test(trimmed)) return "";
     return "https://" + trimmed;
+  }
+
+  function looksLikeUrl(raw) {
+    const s = String(raw || "").trim();
+    if (!s || /\s/.test(s)) return false;
+    return /^https?:\/\//i.test(s) || /^www\./i.test(s) || /\.[a-z]{2,}(\/|\?|$)/i.test(s);
   }
 
   function pad2(n) {
@@ -192,14 +204,6 @@
     return d ? formatShortDate(d) : dateStr || "";
   }
 
-  function formatDurationMins(mins) {
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
-    if (h && m) return `${h}h ${m}m`;
-    if (h) return `${h}h`;
-    return `${m}m`;
-  }
-
   function getInitials(name) {
     const parts = String(name || "?").trim().split(/\s+/).filter(Boolean);
     if (!parts.length) return "?";
@@ -241,6 +245,24 @@
     if (raw === "Test / Midterm") return "Test";
     if (raw === "Lab") return "Assignment";
     return "Assignment";
+  }
+
+  function normalizeEventCategory(raw) {
+    return ALLOWED_EVENT_CATEGORIES.has(raw) ? raw : "Other";
+  }
+
+  function getEventMeta(category) {
+    const cat = normalizeEventCategory(category);
+    if (cat === "Cuti / Break") {
+      return { label: cat, badgeCls: "badge--event-cuti", rowCls: "event-row--cuti" };
+    }
+    if (cat === "Registration / Admin") {
+      return { label: cat, badgeCls: "badge--event-reg", rowCls: "event-row--reg" };
+    }
+    if (cat === "Meeting") {
+      return { label: cat, badgeCls: "badge--event-meeting", rowCls: "event-row--meeting" };
+    }
+    return { label: "Other", badgeCls: "badge--event", rowCls: "event-row--other" };
   }
 
   function getCountdownInfo(assessment) {
@@ -429,6 +451,92 @@
     if (!semesterId) return source.slice();
     const subjIds = new Set(getSubjectsFor(uid, semesterId).map((s) => s.id));
     return source.filter((a) => a.semesterId === semesterId || subjIds.has(a.subjectId));
+  }
+
+  function getEventsFor(uid) {
+    const source = uid === getMyUid()
+      ? state.myEvents
+      : state.sharedEvents.filter((ev) => ev.ownerUid === uid && ev.isPrivate === false);
+    return source.slice();
+  }
+
+  function isEventOnDate(ev, dateStr) {
+    if (!ev || !ev.startDate || !dateStr) return false;
+    const endStr = ev.endDate && ev.endDate >= ev.startDate ? ev.endDate : ev.startDate;
+    return dateStr >= ev.startDate && dateStr <= endStr;
+  }
+
+  function getEventsOnDate(uid, dateStr) {
+    return getEventsFor(uid)
+      .filter((ev) => isEventOnDate(ev, dateStr))
+      .sort((a, b) => {
+        if (!!a.allDay !== !!b.allDay) return a.allDay ? -1 : 1;
+        if (!a.allDay && !b.allDay) {
+          const ta = a.startTime ? timeToMinutes(a.startTime) : 9999;
+          const tb = b.startTime ? timeToMinutes(b.startTime) : 9999;
+          if (ta !== tb) return ta - tb;
+        }
+        return String(a.title || "").localeCompare(String(b.title || ""));
+      });
+  }
+
+  function getUpcomingEventsFor(uid, daysAhead = 7) {
+    const todayStr = toDateInputValue(new Date());
+    const maxStr = daysAhead != null ? toDateInputValue(addDays(new Date(), daysAhead)) : null;
+
+    return getEventsFor(uid)
+      .filter((ev) => {
+        if (!ev.startDate) return false;
+        const endStr = ev.endDate && ev.endDate >= ev.startDate ? ev.endDate : ev.startDate;
+        return endStr >= todayStr && (!maxStr || ev.startDate <= maxStr);
+      })
+      .sort((a, b) => {
+        const effA = a.startDate < todayStr ? todayStr : a.startDate;
+        const effB = b.startDate < todayStr ? todayStr : b.startDate;
+        if (effA !== effB) return effA.localeCompare(effB);
+        if (!!a.allDay !== !!b.allDay) return a.allDay ? -1 : 1;
+        if (!a.allDay && !b.allDay) {
+          const ta = a.startTime ? timeToMinutes(a.startTime) : 9999;
+          const tb = b.startTime ? timeToMinutes(b.startTime) : 9999;
+          if (ta !== tb) return ta - tb;
+        }
+        return String(a.title || "").localeCompare(String(b.title || ""));
+      });
+  }
+
+  function formatEventDateTime(ev, showDate = true) {
+    const parts = [];
+    if (showDate) {
+      const endStr = ev.endDate && ev.endDate > ev.startDate ? ev.endDate : "";
+      if (endStr) {
+        parts.push(`${formatDateStrShort(ev.startDate)} → ${formatDateStrShort(endStr)}`);
+      } else {
+        parts.push(formatDateStrShort(ev.startDate));
+      }
+    }
+    if (ev.allDay) {
+      parts.push("All day");
+    } else if (ev.startTime && ev.endTime) {
+      parts.push(`${formatTime12(ev.startTime)}–${formatTime12(ev.endTime)}`);
+    } else if (ev.startTime) {
+      parts.push(formatTime12(ev.startTime));
+    }
+    return parts.join(" · ");
+  }
+
+  function getEventCountdownBadge(ev) {
+    const todayStr = toDateInputValue(new Date());
+    const endStr = ev.endDate && ev.endDate >= ev.startDate ? ev.endDate : ev.startDate;
+    if (todayStr >= ev.startDate && todayStr <= endStr) {
+      return { label: "Today", cls: "badge--week" };
+    }
+    const todayObj = parseDateOnly(todayStr);
+    const startObj = parseDateOnly(ev.startDate);
+    if (!todayObj || !startObj) return null;
+    const diffDays = Math.round((startObj.getTime() - todayObj.getTime()) / 86400000);
+    if (diffDays === 1) return { label: "Tomorrow", cls: "badge--soon" };
+    if (diffDays > 1 && diffDays <= 7) return { label: `In ${diffDays}d`, cls: "badge--later" };
+    return null;
   }
 
   function getTimetableFor(uid) {
@@ -758,19 +866,44 @@
 
     db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
 
-    auth.onAuthStateChanged(async (user) => {
+    let authResolved = false;
+
+    // Safety net: never leave the splash screen spinning forever
+    const splashFallbackTimer = setTimeout(() => {
+      if (authResolved) return;
+      const cachedUser = auth.currentUser;
+      $("splashScreen").classList.add("hidden");
+      if (cachedUser) {
+        state.currentUser = cachedUser;
+        state.calPersonUid = cachedUser.uid;
+        $("authScreen").classList.add("hidden");
+        $("appShell").classList.remove("hidden");
+        startDataListeners(cachedUser.uid);
+        switchTab("dashboard");
+      } else {
+        $("appShell").classList.add("hidden");
+        $("authScreen").classList.remove("hidden");
+        toast("Connection is slow — please sign in or refresh.", "error");
+      }
+    }, 5000);
+
+    auth.onAuthStateChanged((user) => {
+      authResolved = true;
+      clearTimeout(splashFallbackTimer);
       if (user) {
         state.currentUser = user;
         state.calPersonUid = user.uid;
-        state.freeTimeMembers = new Set([user.uid]);
         const signupName = pendingSignupDisplayName;
         pendingSignupDisplayName = "";
-        await ensureUserProfileDoc(user, signupName);
-        startDataListeners(user.uid);
+
+        // Show app immediately instead of blocking on ref.get()
         $("splashScreen").classList.add("hidden");
         $("authScreen").classList.add("hidden");
         $("appShell").classList.remove("hidden");
+        startDataListeners(user.uid);
         switchTab("dashboard");
+
+        ensureUserProfileDoc(user, signupName).then(() => renderAll()).catch(() => {});
       } else {
         stopDataListeners();
         resetUserState();
@@ -842,6 +975,7 @@
     state.myAssessments = [];
     state.myTimetable = [];
     state.myClassOverrides = [];
+    state.myEvents = [];
     state.myPlans = [];
     state.usersMap = {};
     state.allSemesters = [];
@@ -849,16 +983,17 @@
     state.allTimetable = [];
     state.allClassOverrides = [];
     state.sharedAssessments = [];
+    state.sharedEvents = [];
     state.selectedSemesterId = "";
     state.selectedFriendUid = null;
     state.calPersonUid = null;
     state.moreSubView = null;
     state.dashDayOffset = 0;
     state.ttContextDate = "";
-    state.freeTimeOpen = false;
-    state.freeTimeMembers = new Set();
     ccDateLocked = false;
+    eventAllDayTouched = false;
     classOverridesWarned = false;
+    eventsWarned = false;
     clearArmedSemDelete();
     closeModal();
   }
@@ -877,6 +1012,13 @@
           if (!classOverridesWarned) {
             classOverridesWarned = true;
             toast("Add classOverrides rule in Firestore to sync class changes.", "error");
+          }
+          return;
+        }
+        if (label === "events") {
+          if (!eventsWarned) {
+            eventsWarned = true;
+            toast("Add events rule in Firestore to sync events & cuti.", "error");
           }
           return;
         }
@@ -931,7 +1073,16 @@
         }, handleErr("class overrides"))
     );
 
-    // 6. Own planned courses
+    // 6. Own events / cuti / reminders (includes private)
+    unsubscribers.push(
+      db.collection("events").where("ownerUid", "==", uid)
+        .onSnapshot((snap) => {
+          state.myEvents = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderAll();
+        }, handleErr("events"))
+    );
+
+    // 7. Own planned courses
     unsubscribers.push(
       db.collection("plannedCourses").where("ownerUid", "==", uid)
         .onSnapshot((snap) => {
@@ -940,7 +1091,7 @@
         }, handleErr("planned courses"))
     );
 
-    // 7. Circle directory (users)
+    // 8. Circle directory (users)
     unsubscribers.push(
       db.collection("users").onSnapshot((snap) => {
         const map = {};
@@ -953,7 +1104,7 @@
       }, handleErr("users"))
     );
 
-    // 8. Shared semesters (friends read-only)
+    // 9. Shared semesters (friends read-only)
     unsubscribers.push(
       db.collection("semesters").onSnapshot((snap) => {
         state.allSemesters = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -962,7 +1113,7 @@
       }, handleErr("shared semesters"))
     );
 
-    // 9. Shared subjects (friends read-only)
+    // 10. Shared subjects (friends read-only)
     unsubscribers.push(
       db.collection("subjects").onSnapshot((snap) => {
         state.allSubjects = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -971,17 +1122,16 @@
       }, handleErr("shared subjects"))
     );
 
-    // 10. Shared timetable slots (friends read-only + Free Time Finder)
+    // 11. Shared timetable slots (friends read-only)
     unsubscribers.push(
       db.collection("timetableSlots").onSnapshot((snap) => {
         state.allTimetable = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         renderFriendsAndPeek();
         renderCalendar();
-        if (state.freeTimeOpen) renderFreeTimeResults();
       }, handleErr("shared timetables"))
     );
 
-    // 11. Shared class changes (friends read-only)
+    // 12. Shared class changes (friends read-only)
     unsubscribers.push(
       db.collection("classOverrides").onSnapshot((snap) => {
         state.allClassOverrides = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -990,7 +1140,7 @@
       }, handleErr("class overrides"))
     );
 
-    // 12. Shared assessments (STRICT isPrivate == false filter for Firestore rules)
+    // 13. Shared assessments (STRICT isPrivate == false filter)
     unsubscribers.push(
       db.collection("assessments").where("isPrivate", "==", false)
         .onSnapshot((snap) => {
@@ -998,6 +1148,16 @@
           renderFriendsAndPeek();
           renderCalendar();
         }, handleErr("shared assessments"))
+    );
+
+    // 14. Shared events (STRICT isPrivate == false filter)
+    unsubscribers.push(
+      db.collection("events").where("isPrivate", "==", false)
+        .onSnapshot((snap) => {
+          state.sharedEvents = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderFriendsAndPeek();
+          renderCalendar();
+        }, handleErr("events"))
     );
   }
 
@@ -1215,7 +1375,7 @@
   }
 
   /* =========================================================
-     CLASS CHANGE ROW RENDERER
+     CLASS CHANGE & EVENT ROW RENDERERS
      ========================================================= */
   function getOverrideBadgeMeta(action) {
     if (action === "cancelled") return { label: "Cancelled", cls: "badge--overdue" };
@@ -1266,6 +1426,57 @@
     return `<div class="due-row class-change-row class-change-row--${escapeHtml(ov.action)}">${inner}</div>`;
   }
 
+  function renderEventRowHtml(ev, clickableForEdit, opts = {}) {
+    const meta = getEventMeta(ev.category);
+    const showDate = opts.showDate !== false;
+    const owner = ev.ownerUid === getMyUid();
+    const whenText = formatEventDateTime(ev, showDate);
+    const countdown = opts.showCountdown ? getEventCountdownBadge(ev) : null;
+
+    let locationHtml = "";
+    if (ev.location) {
+      const rawLoc = String(ev.location).trim();
+      if (looksLikeUrl(rawLoc)) {
+        const href = safeUrl(rawLoc);
+        locationHtml = `<div class="event-row__loc"><a class="event-row__link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(rawLoc)} ↗</a></div>`;
+      } else {
+        locationHtml = `<div class="due-row__preview">${escapeHtml(rawLoc)}</div>`;
+      }
+    }
+
+    let noteHtml = "";
+    if (opts.showNotes && owner && ev.notes) {
+      const cleanNote = String(ev.notes).replace(/\s+/g, " ").trim();
+      if (cleanNote) {
+        noteHtml = `<div class="due-row__time">${escapeHtml(cleanNote.length > 72 ? cleanNote.slice(0, 69) + "…" : cleanNote)}</div>`;
+      }
+    }
+
+    const attr = clickableForEdit && owner
+      ? `data-edit-event="${escapeHtml(ev.id)}" role="button" tabindex="0"`
+      : "";
+
+    return `
+      <div class="due-row event-row ${meta.rowCls}${attr ? " is-clickable" : ""}" ${attr}>
+        <div class="due-row__body">
+          <div class="due-row__top">
+            <span class="badge ${meta.badgeCls}">${escapeHtml(meta.label)}</span>
+            ${ev.isPrivate ? `<span class="badge badge--private" title="Private">${LOCK_SVG} Private</span>` : ""}
+          </div>
+          <div class="due-row__title">${escapeHtml(ev.title)}</div>
+          ${locationHtml}
+          ${noteHtml}
+          ${whenText || countdown ? `
+            <div class="due-row__meta">
+              <span class="due-row__time">${escapeHtml(whenText)}</span>
+              ${countdown ? `<span class="badge ${countdown.cls}">${escapeHtml(countdown.label)}</span>` : ""}
+            </div>
+          ` : ""}
+        </div>
+      </div>
+    `;
+  }
+
   /* =========================================================
      VIEW 1: DASHBOARD
      ========================================================= */
@@ -1295,13 +1506,17 @@
     const upcomingChanges = getUpcomingOverridesFor(uid, 7);
     $("dashClassChangesCard").classList.toggle("hidden", upcomingChanges.length === 0);
     $("dashClassChangesBadge").textContent = String(upcomingChanges.length);
-    if (upcomingChanges.length) {
-      $("dashClassChangesList").innerHTML = upcomingChanges
-        .map((ov) => renderClassChangeRowHtml(ov, subjMap[ov.subjectId], true))
-        .join("");
-    } else {
-      $("dashClassChangesList").innerHTML = "";
-    }
+    $("dashClassChangesList").innerHTML = upcomingChanges.length
+      ? upcomingChanges.map((ov) => renderClassChangeRowHtml(ov, subjMap[ov.subjectId], true)).join("")
+      : "";
+
+    // Upcoming Events & Cuti Card (next 7 days)
+    const upcomingEvents = getUpcomingEventsFor(uid, 7);
+    $("dashEventsCard").classList.toggle("hidden", upcomingEvents.length === 0);
+    $("dashEventsBadge").textContent = String(upcomingEvents.length);
+    $("dashEventsList").innerHTML = upcomingEvents.length
+      ? upcomingEvents.map((ev) => renderEventRowHtml(ev, true, { showDate: true, showCountdown: true, showNotes: true })).join("")
+      : "";
 
     // Urgent Card: overdue + due within 7 days (incomplete)
     const urgentItems = sortAssessmentsSoonest(
@@ -1323,7 +1538,7 @@
         .join("");
     }
 
-    // KPI Cards
+    // KPI Cards (assessments only — events never skew KPI numbers)
     const openAssess = allAssessments.filter((a) => !isDoneStatus(a.status));
     const dueWeekCount = openAssess.filter((a) => getCountdownInfo(a).isWithin7d && !getCountdownInfo(a).isOverdue).length;
     const overdue24Count = openAssess.filter((a) => {
@@ -1545,20 +1760,23 @@
     const onlineCount = entries.filter((e) => e.kind === "online").length;
     const cancelledCount = entries.filter((e) => e.kind === "cancelled" || e.kind === "moved-out").length;
 
+    const todayEvents = getEventsOnDate(uid, todayStr);
+    const hasCutiToday = todayEvents.some((ev) => normalizeEventCategory(ev.category) === "Cuti / Break");
+
     const activeSem = getActiveSemesterFor(uid);
     const duesToday = getAssessmentsFor(uid, activeSem ? activeSem.id : null)
       .filter((a) => !isDoneStatus(a.status) && a.dueDate === todayStr);
     const quizzesToday = duesToday.filter((a) => EXAM_TYPES.has(a.type)).length;
 
     const parts = [];
+    if (hasCutiToday) {
+      parts.push("Cuti / Break");
+    }
     if (activeClasses.length) {
       parts.push(`${activeClasses.length} class${activeClasses.length === 1 ? "" : "es"}`);
       const lastEnd = Math.max(...activeClasses.map((c) => timeToMinutes(c.endTime)));
       if (onlineCount) parts.push(`${onlineCount} online`);
-      else if (nowMins >= lastEnd) parts.push("Done for today");
-      else if (lastEnd < 18 * 60 && quizzesToday === 0 && duesToday.length === 0) {
-        parts.push(`Free after ${formatTime12(minutesToTime(lastEnd))}`);
-      }
+      else if (nowMins >= lastEnd && !hasCutiToday) parts.push("Done for today");
     } else if (cancelledCount > 0) {
       parts.push("Classes cancelled/moved");
     }
@@ -1567,8 +1785,10 @@
       parts.push(`${quizzesToday} quiz${quizzesToday === 1 ? "" : "zes"}`);
     } else if (duesToday.length) {
       parts.push(`${duesToday.length} due today`);
+    } else if (!hasCutiToday && todayEvents.length) {
+      parts.push(`${todayEvents.length} event${todayEvents.length === 1 ? "" : "s"}`);
     }
-    if (!parts.length) return "Free today";
+    if (!parts.length) return "No classes today";
     return parts.slice(0, 2).join(" · ");
   }
 
@@ -1739,11 +1959,16 @@
 
     $("calMonthLabel").textContent = `${MONTH_NAMES[state.calMonth]} ${state.calYear}`;
 
-    const allAssess = getAssessmentsFor(viewUid, null).filter((a) => {
-      if (state.calFilter === "assignments") return ASSIGNMENT_TYPES.has(a.type) || a.type === "Presentation";
-      if (state.calFilter === "exams") return EXAM_TYPES.has(a.type);
-      return true;
-    });
+    const showAssess = state.calFilter !== "events";
+    const showEvents = state.calFilter === "all" || state.calFilter === "events";
+
+    const allAssess = showAssess
+      ? getAssessmentsFor(viewUid, null).filter((a) => {
+          if (state.calFilter === "assignments") return ASSIGNMENT_TYPES.has(a.type) || a.type === "Presentation";
+          if (state.calFilter === "exams") return EXAM_TYPES.has(a.type);
+          return true;
+        })
+      : [];
 
     const byDate = {};
     allAssess.forEach((a) => {
@@ -1752,11 +1977,30 @@
       byDate[a.dueDate].push(a);
     });
 
+    const eventDates = new Set();
+    if (showEvents) {
+      getEventsFor(viewUid).forEach((ev) => {
+        if (!ev.startDate) return;
+        const start = parseDateOnly(ev.startDate);
+        const end = parseDateOnly(ev.endDate || ev.startDate) || start;
+        if (!start) return;
+        let cur = new Date(start.getTime());
+        let guard = 0;
+        while (cur <= end && guard < 366) {
+          eventDates.add(toDateInputValue(cur));
+          cur = addDays(cur, 1);
+          guard++;
+        }
+      });
+    }
+
     const changedDates = new Set();
-    getClassOverridesFor(viewUid).forEach((ov) => {
-      if (ov.originalDate) changedDates.add(ov.originalDate);
-      if (ov.action === "rescheduled" && ov.newDate) changedDates.add(ov.newDate);
-    });
+    if (state.calFilter === "all") {
+      getClassOverridesFor(viewUid).forEach((ov) => {
+        if (ov.originalDate) changedDates.add(ov.originalDate);
+        if (ov.action === "rescheduled" && ov.newDate) changedDates.add(ov.newDate);
+      });
+    }
 
     const firstOfMonth = new Date(state.calYear, state.calMonth, 1);
     const startOffset = (firstOfMonth.getDay() + 6) % 7;
@@ -1775,6 +2019,7 @@
       if (items.some((x) => ASSIGNMENT_TYPES.has(x.type))) dotClasses.push("dot dot--assignment");
       if (items.some((x) => EXAM_TYPES.has(x.type))) dotClasses.push("dot dot--exam");
       if (items.some((x) => x.type === "Presentation")) dotClasses.push("dot dot--presentation");
+      if (eventDates.has(dStr)) dotClasses.push("dot dot--event");
       if (changedDates.has(dStr)) dotClasses.push("dot dot--change");
 
       cells.push(`
@@ -1793,9 +2038,22 @@
     const who = isOwner ? "Your day" : `${(viewProfile && viewProfile.displayName) || "Friend"}'s day (read-only)`;
     $("calAgendaTitle").textContent = formatDateHeader(selDate);
     $("calAgendaSub").textContent = who;
+    $("calAddEventBtn").classList.toggle("hidden", !isOwner);
     $("calAddDueBtn").classList.toggle("hidden", !isOwner);
     $("calAddClassChangeBtn").classList.toggle("hidden", !isOwner);
 
+    // Events & Cuti agenda block
+    const eventsEl = $("calAgendaEvents");
+    const eventsBlock = eventsEl.closest(".agenda-block");
+    if (eventsBlock) eventsBlock.classList.toggle("hidden", !showEvents);
+    if (showEvents) {
+      const dayEvents = getEventsOnDate(viewUid, state.calSelectedDate);
+      eventsEl.innerHTML = dayEvents.length
+        ? dayEvents.map((ev) => renderEventRowHtml(ev, isOwner, { showDate: true, showCountdown: false, showNotes: true })).join("")
+        : `<div class="inline-empty">No events on this date.</div>`;
+    }
+
+    // Classes agenda block
     const subjMap = getSubjectMapFor(viewUid);
     const dayEntries = getEffectiveClassesForDate(viewUid, state.calSelectedDate);
     const classesEl = $("calAgendaClasses");
@@ -1806,19 +2064,20 @@
       classesEl.innerHTML = renderEffectiveClassStripHtml(dayEntries, subjMap, isTodaySel, isOwner, state.calSelectedDate);
     }
 
-    const dayDues = sortAssessmentsSoonest(byDate[state.calSelectedDate] || []);
+    // Deadlines agenda block
     const duesEl = $("calAgendaDues");
-    if (!dayDues.length) {
-      duesEl.innerHTML = `<div class="inline-empty">Nothing due on this date.</div>`;
-    } else {
-      duesEl.innerHTML = dayDues
-        .map((a) => renderDueRowHtml(a, subjMap[a.subjectId], { owner: isOwner, showDate: false, showPreview: true }))
-        .join("");
+    const duesBlock = duesEl.closest(".agenda-block");
+    if (duesBlock) duesBlock.classList.toggle("hidden", !showAssess);
+    if (showAssess) {
+      const dayDues = sortAssessmentsSoonest(byDate[state.calSelectedDate] || []);
+      duesEl.innerHTML = dayDues.length
+        ? dayDues.map((a) => renderDueRowHtml(a, subjMap[a.subjectId], { owner: isOwner, showDate: false, showPreview: true })).join("")
+        : `<div class="inline-empty">Nothing due on this date.</div>`;
     }
   }
 
   /* =========================================================
-     VIEW 4: FRIENDS & COMMON FREE TIME FINDER
+     VIEW 4: FRIENDS (READ-ONLY VIEWER)
      ========================================================= */
   function renderFriendsView() {
     const uid = getMyUid();
@@ -1831,13 +2090,6 @@
     if (showDetail) {
       renderFriendDetail(state.selectedFriendUid);
       return;
-    }
-
-    $("freeTimePanel").classList.toggle("hidden", !state.freeTimeOpen);
-    $("openFreeTimeBtn").setAttribute("aria-expanded", String(state.freeTimeOpen));
-    if (state.freeTimeOpen) {
-      renderFreeTimeControls();
-      renderFreeTimeResults();
     }
 
     const friends = getFriendsList();
@@ -1908,6 +2160,7 @@
     if (tab === "today") {
       const today = new Date();
       const todayStr = toDateInputValue(today);
+      const eventsToday = getEventsOnDate(fUid, todayStr);
       const entries = getEffectiveClassesForDate(fUid, todayStr);
       const dues = sortAssessmentsSoonest(
         getAssessmentsFor(fUid, activeSem ? activeSem.id : null)
@@ -1915,6 +2168,14 @@
       );
 
       content.innerHTML = `
+        ${eventsToday.length ? `
+          <div class="card card--events">
+            <h3 class="card__title">Events &amp; Cuti today</h3>
+            <div class="stack-list stack-list--tight">
+              ${eventsToday.map((ev) => renderEventRowHtml(ev, false, { showDate: true, showCountdown: false, showNotes: false })).join("")}
+            </div>
+          </div>
+        ` : ""}
         <div class="card">
           <h3 class="card__title">Today's classes (${DAY_SHORT[today.getDay()]})</h3>
           <div class="class-strip">
@@ -1934,6 +2195,7 @@
       `;
     } else if (tab === "week") {
       const classChanges = getUpcomingOverridesFor(fUid, 7);
+      const upcomingEvents = getUpcomingEventsFor(fUid, 7);
       const dues = sortAssessmentsSoonest(
         getAssessmentsFor(fUid, activeSem ? activeSem.id : null)
           .filter((a) => !isDoneStatus(a.status) && (getCountdownInfo(a).isOverdue || getCountdownInfo(a).isWithin7d))
@@ -1944,6 +2206,14 @@
             <h3 class="card__title">Class changes (next 7 days)</h3>
             <div class="stack-list stack-list--tight">
               ${classChanges.map((ov) => renderClassChangeRowHtml(ov, subjMap[ov.subjectId], false)).join("")}
+            </div>
+          </div>
+        ` : ""}
+        ${upcomingEvents.length ? `
+          <div class="card card--events">
+            <h3 class="card__title">Events &amp; Cuti (next 7 days)</h3>
+            <div class="stack-list stack-list--tight">
+              ${upcomingEvents.map((ev) => renderEventRowHtml(ev, false, { showDate: true, showCountdown: true, showNotes: false })).join("")}
             </div>
           </div>
         ` : ""}
@@ -2005,102 +2275,6 @@
         `;
       }).join("");
     }
-  }
-
-  function renderFreeTimeControls() {
-    const myUid = getMyUid();
-    const myProf = getProfile(myUid);
-    const friends = getFriendsList();
-    const allPeople = [
-      { uid: myUid, name: (myProf && myProf.displayName) || "Me", label: "Me", color: (myProf && myProf.avatarColor) || "#3B49DF" },
-      ...friends.map((f) => ({
-        uid: f.uid,
-        name: f.displayName || f.username || "Friend",
-        label: (f.displayName || f.username || "Friend").split(/\s+/)[0],
-        color: f.avatarColor || pickColorFromUid(f.uid)
-      }))
-    ];
-
-    $("freeTimeMemberChips").innerHTML = allPeople.map((p) => {
-      const selected = state.freeTimeMembers.has(p.uid);
-      return `
-        <button type="button" class="person-chip ${selected ? "is-active" : ""}" data-ft-member="${escapeHtml(p.uid)}">
-          <span class="avatar avatar--sm" style="background:${escapeHtml(p.color)}">${escapeHtml(getInitials(p.name))}</span>
-          <span>${escapeHtml(p.label)}</span>
-        </button>
-      `;
-    }).join("");
-  }
-
-  function renderFreeTimeResults() {
-    const uids = Array.from(state.freeTimeMembers).filter((u) => u === getMyUid() || !!state.usersMap[u]);
-    const el = $("freeTimeResults");
-    if (uids.length < 2) {
-      el.innerHTML = `<div class="inline-empty">Select at least 2 people to find shared free blocks.</div>`;
-      return;
-    }
-
-    const dayVal = $("freeTimeDaySelect").value;
-    const minGap = parseInt($("freeTimeMinGap").value, 10) || 60;
-    const days = dayVal === "all" ? [1, 2, 3, 4, 5] : [parseInt(dayVal, 10)];
-    const span = FT_END_MIN - FT_START_MIN;
-
-    const noTimetableUsers = uids.filter((u) => getTimetableFor(u).length === 0)
-      .map((u) => {
-        const p = getProfile(u);
-        return u === getMyUid() ? "You" : (p ? (p.displayName || p.username).split(/\s+/)[0] : "Someone");
-      });
-
-    const cards = days.map((dayNum) => {
-      const busy = [];
-      uids.forEach((u) => {
-        getTimetableFor(u)
-          .filter((s) => Number(s.dayOfWeek) === dayNum)
-          .forEach((s) => {
-            const st = Math.max(FT_START_MIN, timeToMinutes(s.startTime));
-            const en = Math.min(FT_END_MIN, timeToMinutes(s.endTime));
-            if (en > st) busy.push([st, en]);
-          });
-      });
-
-      busy.sort((a, b) => a[0] - b[0]);
-      const merged = [];
-      busy.forEach(([s, e]) => {
-        if (!merged.length || s > merged[merged.length - 1][1]) merged.push([s, e]);
-        else merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], e);
-      });
-
-      const freeGaps = [];
-      let cursor = FT_START_MIN;
-      merged.forEach(([s, e]) => {
-        if (s - cursor >= minGap) freeGaps.push([cursor, s]);
-        cursor = Math.max(cursor, e);
-      });
-      if (FT_END_MIN - cursor >= minGap) freeGaps.push([cursor, FT_END_MIN]);
-
-      const timelineBars = freeGaps.map(([s, e]) => {
-        const left = ((s - FT_START_MIN) / span) * 100;
-        const width = ((e - s) / span) * 100;
-        return `<span class="ft-timeline__free" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></span>`;
-      }).join("");
-
-      return `
-        <div class="ft-day-card">
-          <strong>${DAY_NAMES[dayNum]}</strong>
-          <div class="ft-timeline" aria-hidden="true">${timelineBars}</div>
-          <div class="ft-blocks">
-            ${freeGaps.length
-              ? freeGaps.map(([s, e]) => `<span class="ft-chip">${minutesToTime(s)} – ${minutesToTime(e)} (${formatDurationMins(e - s)})</span>`).join("")
-              : `<span class="badge badge--overdue">No ${formatDurationMins(minGap)}+ shared slot</span>`}
-          </div>
-        </div>
-      `;
-    }).join("");
-
-    const hint = noTimetableUsers.length
-      ? `<p class="field-hint">Heads up: ${escapeHtml(noTimetableUsers.join(", "))} ${noTimetableUsers.length === 1 ? "hasn't" : "haven't"} added classes yet.</p>`
-      : "";
-    el.innerHTML = hint + cards;
   }
 
   /* =========================================================
@@ -2284,6 +2458,7 @@
     clearArmedSemDelete();
     resetTwoTap($("subjDeleteBtn"));
     resetTwoTap($("assessDeleteBtn"));
+    resetTwoTap($("eventDeleteBtn"));
     resetTwoTap($("ttDeleteBtn"));
     resetTwoTap($("ccDeleteBtn"));
     resetTwoTap($("planDeleteBtn"));
@@ -2716,6 +2891,123 @@
       toast(nextStatus === "Submitted / Done" ? "Marked done!" : "Moved back to open", "success");
     } catch (err) {
       toast("Couldn't update status", "error");
+    }
+  }
+
+  /* --- Events / Reminders --- */
+  function updateEventTimeVisibility() {
+    const isAllDay = !!$("eventAllDayToggle").checked;
+    $("eventTimeWrap").classList.toggle("hidden", isAllDay);
+  }
+
+  function openEventModal(opts = {}) {
+    resetTwoTap($("eventDeleteBtn"));
+    eventAllDayTouched = false;
+
+    if (opts.editId) {
+      const ev = state.myEvents.find((x) => x.id === opts.editId);
+      if (!ev) return;
+      eventAllDayTouched = true;
+      $("eventModalTitle").textContent = "Edit Event / Reminder";
+      $("eventEditId").value = ev.id;
+      $("eventCategorySelect").value = normalizeEventCategory(ev.category);
+      $("eventTitleInput").value = ev.title || "";
+      $("eventStartDateInput").value = ev.startDate || toDateInputValue(new Date());
+      $("eventEndDateInput").value = ev.endDate && ev.endDate !== ev.startDate ? ev.endDate : "";
+      $("eventEndDateInput").min = $("eventStartDateInput").value || "";
+      $("eventAllDayToggle").checked = !!ev.allDay;
+      $("eventStartTimeInput").value = ev.startTime || "";
+      $("eventEndTimeInput").value = ev.endTime || "";
+      $("eventLocationInput").value = ev.location || "";
+      $("eventNotesInput").value = ev.notes || "";
+      $("eventPrivateToggle").checked = !!ev.isPrivate;
+      $("eventDeleteBtn").classList.remove("hidden");
+    } else {
+      const startDate = opts.date || toDateInputValue(new Date());
+      $("eventModalTitle").textContent = "Add Event / Reminder";
+      $("eventEditId").value = "";
+      $("eventCategorySelect").value = opts.category || "Registration / Admin";
+      $("eventTitleInput").value = "";
+      $("eventStartDateInput").value = startDate;
+      $("eventEndDateInput").value = "";
+      $("eventEndDateInput").min = startDate;
+      $("eventAllDayToggle").checked = (opts.category === "Cuti / Break");
+      $("eventStartTimeInput").value = "";
+      $("eventEndTimeInput").value = "";
+      $("eventLocationInput").value = "";
+      $("eventNotesInput").value = "";
+      $("eventPrivateToggle").checked = false;
+      $("eventDeleteBtn").classList.add("hidden");
+    }
+
+    updateEventTimeVisibility();
+    openModal("eventModal");
+  }
+
+  async function saveEvent(e) {
+    e.preventDefault();
+    const uid = getMyUid();
+    if (!uid) return;
+
+    const editId = $("eventEditId").value;
+    const title = $("eventTitleInput").value.trim();
+    const startDate = $("eventStartDateInput").value;
+    const rawEndDate = $("eventEndDateInput").value;
+    const endDate = rawEndDate && rawEndDate !== startDate ? rawEndDate : "";
+    const allDay = !!$("eventAllDayToggle").checked;
+    const startTime = allDay ? "" : ($("eventStartTimeInput").value || "");
+    const endTime = allDay ? "" : ($("eventEndTimeInput").value || "");
+
+    if (!title || !startDate) {
+      toast("Please enter a title and start date", "error");
+      return;
+    }
+    if (endDate && endDate < startDate) {
+      toast("End date must be on or after start date", "error");
+      return;
+    }
+    if (!allDay && !endDate && startTime && endTime && timeToMinutes(endTime) <= timeToMinutes(startTime)) {
+      toast("End time must be after start time", "error");
+      return;
+    }
+
+    const data = {
+      ownerUid: uid,
+      category: normalizeEventCategory($("eventCategorySelect").value),
+      title,
+      startDate,
+      endDate,
+      allDay,
+      startTime,
+      endTime,
+      location: $("eventLocationInput").value.trim(),
+      notes: $("eventNotesInput").value.trim(),
+      isPrivate: !!$("eventPrivateToggle").checked,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+
+    try {
+      if (editId) {
+        await db.collection("events").doc(editId).update(data);
+        toast("Event updated", "success");
+      } else {
+        data.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+        await db.collection("events").add(data);
+        toast("Event saved", "success");
+      }
+      closeModal();
+    } catch (err) {
+      toast("Couldn't save event: " + (err.message || err), "error");
+    }
+  }
+
+  async function deleteEvent(id) {
+    try {
+      await db.collection("events").doc(id).delete();
+      toast("Event deleted", "success");
+      closeModal();
+    } catch (err) {
+      toast("Couldn't delete event: " + (err.message || err), "error");
     }
   }
 
@@ -3252,6 +3544,7 @@
         closeModal();
         if (kind === "classChange") openClassChangeModal();
         else if (kind === "assessment") openAssessmentModal();
+        else if (kind === "event") openEventModal();
         else if (kind === "subject") openSubjectModal();
         else if (kind === "timetable") openTimetableModal();
         else if (kind === "semester") openSemesterModal();
@@ -3293,6 +3586,9 @@
       state.calSelectedDate = toDateInputValue(now);
       renderCalendar();
     });
+    $("calAddEventBtn").addEventListener("click", () => {
+      openEventModal({ date: state.calSelectedDate });
+    });
     $("calAddDueBtn").addEventListener("click", () => {
       openAssessmentModal({ dueDate: state.calSelectedDate });
     });
@@ -3307,21 +3603,6 @@
     });
 
     // Friends tab
-    $("openFreeTimeBtn").addEventListener("click", () => {
-      state.freeTimeOpen = !state.freeTimeOpen;
-      if (state.freeTimeOpen && state.freeTimeMembers.size < 2) {
-        state.freeTimeMembers.add(getMyUid());
-        const firstFriend = getFriendsList()[0];
-        if (firstFriend) state.freeTimeMembers.add(firstFriend.uid);
-      }
-      renderFriendsView();
-    });
-    $("closeFreeTimeBtn").addEventListener("click", () => {
-      state.freeTimeOpen = false;
-      renderFriendsView();
-    });
-    $("freeTimeDaySelect").addEventListener("change", renderFreeTimeResults);
-    $("freeTimeMinGap").addEventListener("change", renderFreeTimeResults);
     $("friendsSearchInput").addEventListener("input", (e) => {
       state.friendsSearch = e.target.value;
       renderFriendsView();
@@ -3385,6 +3666,28 @@
     wireTwoTapDelete($("assessDeleteBtn"), "Delete", () => {
       const id = $("assessEditId").value;
       if (id) deleteAssessment(id);
+    });
+
+    $("eventForm").addEventListener("submit", saveEvent);
+    $("eventAllDayToggle").addEventListener("change", () => {
+      eventAllDayTouched = true;
+      updateEventTimeVisibility();
+    });
+    $("eventCategorySelect").addEventListener("change", () => {
+      if ($("eventEditId").value || eventAllDayTouched) return;
+      $("eventAllDayToggle").checked = $("eventCategorySelect").value === "Cuti / Break";
+      updateEventTimeVisibility();
+    });
+    $("eventStartDateInput").addEventListener("change", () => {
+      const s = $("eventStartDateInput").value;
+      $("eventEndDateInput").min = s || "";
+      if ($("eventEndDateInput").value && $("eventEndDateInput").value < s) {
+        $("eventEndDateInput").value = "";
+      }
+    });
+    wireTwoTapDelete($("eventDeleteBtn"), "Delete", () => {
+      const id = $("eventEditId").value;
+      if (id) deleteEvent(id);
     });
 
     $("timetableForm").addEventListener("submit", saveTimetableSlot);
@@ -3462,6 +3765,11 @@
         openAssessmentModal({ editId: openAssess.dataset.openAssess });
         return;
       }
+      const editEvent = e.target.closest("[data-edit-event]");
+      if (editEvent && !e.target.closest("a")) {
+        openEventModal({ editId: editEvent.dataset.editEvent });
+        return;
+      }
       const editSubj = e.target.closest("[data-edit-subj]");
       if (editSubj) {
         openSubjectModal(editSubj.dataset.editSubj);
@@ -3508,15 +3816,6 @@
         state.selectedFriendUid = openFriend.dataset.openFriend;
         state.friendDetailTab = "today";
         switchTab("friends");
-        return;
-      }
-      const ftMember = e.target.closest("[data-ft-member]");
-      if (ftMember) {
-        const uid = ftMember.dataset.ftMember;
-        if (state.freeTimeMembers.has(uid)) state.freeTimeMembers.delete(uid);
-        else state.freeTimeMembers.add(uid);
-        renderFreeTimeControls();
-        renderFreeTimeResults();
         return;
       }
       const copyCode = e.target.closest("[data-copy-code]");
@@ -3570,6 +3869,16 @@
           $("semSubmitBtn").textContent = "Update semester";
           $("semCancelEditBtn").classList.remove("hidden");
         }
+      }
+    });
+
+    // Keyboard activation for clickable event cards
+    document.body.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const editEvent = e.target.closest("[data-edit-event]");
+      if (editEvent && !e.target.closest("a")) {
+        e.preventDefault();
+        openEventModal({ editId: editEvent.dataset.editEvent });
       }
     });
 
