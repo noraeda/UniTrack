@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F3F4F8" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F1220" />
+  <meta name="description" content="Track university semesters, subjects, deadlines, quizzes, class schedules, and friends' days." />
+
+  <!-- PWA & iOS Installability -->
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="UniTrack" id="metaAppTitle" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+  <title>UniTrack</title>
+
+  <!-- Fonts: Bricolage Grotesque (headings) + Inter (body) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=Inter:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+
+  <!-- ============================
+       SPLASH LOADER
+       ============================ -->
+  <div id="splashScreen" class="splash-screen" role="status" aria-live="polite">
+    <div class="brand-mark brand-mark--lg" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 10 12 5 2 10l10 5 10-5Z" />
+        <path d="M6 12v5c0 2 2.7 3.5 6 3.5s6-1.5 6-3.5v-5" />
+        <path d="M22 10v6" />
+      </svg>
+    </div>
+    <h1 class="splash-title" data-app-name>UniTrack</h1>
+    <p class="splash-subtitle">Loading your campus hub…</p>
+    <div class="spinner" aria-hidden="true"></div>
+  </div>
+
+  <!-- ============================
+       AUTH SCREEN (Login / Signup)
+       ============================ -->
+  <div id="authScreen" class="auth-screen hidden">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 10 12 5 2 10l10 5 10-5Z" />
+            <path d="M6 12v5c0 2 2.7 3.5 6 3.5s6-1.5 6-3.5v-5" />
+            <path d="M22 10v6" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="auth-title" data-app-name>UniTrack</h1>
+          <p class="auth-subtitle">Semesters, dues &amp; friends' days</p>
+        </div>
+      </div>
+
+      <div id="authConfigNotice" class="alert alert--warning hidden" role="status">
+        Firebase isn't configured yet. Open <strong>config.js</strong> and paste your Firebase web app config first (see <strong>README.md</strong>).
+      </div>
+
+      <!-- Mode Switcher (Sign up tab hidden automatically if allowSelfSignup is false) -->
+      <div id="authTabs" class="segmented" role="tablist" aria-label="Account access">
+        <button type="button" id="authTabLogin" class="segmented__btn is-active" role="tab" aria-selected="true" data-mode="login">
+          Sign in
+        </button>
+        <button type="button" id="authTabSignup" class="segmented__btn" role="tab" aria-selected="false" data-mode="signup">
+          Create account
+        </button>
+      </div>
+
+      <form id="authForm" class="form-stack" novalidate>
+        <div id="authDisplayNameWrap" class="field hidden">
+          <label for="authDisplayName">Display name</label>
+          <input
+            type="text"
+            id="authDisplayName"
+            name="displayName"
+            placeholder="e.g. Aina Rahman"
+            autocomplete="name"
+            maxlength="40"
+          />
+        </div>
+
+        <div class="field">
+          <label for="authUsername">Username</label>
+          <div class="input-with-suffix">
+            <input
+              type="text"
+              id="authUsername"
+              name="username"
+              placeholder="e.g. aina"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+              maxlength="32"
+            />
+            <span id="authDomainSuffix" class="input-suffix">@unitrack.app</span>
+          </div>
+          <small class="field-hint">Letters, numbers, dots, or underscores only. No real email needed.</small>
+        </div>
+
+        <div class="field">
+          <label for="authPassword">Password</label>
+          <div class="input-with-action">
+            <input
+              type="password"
+              id="authPassword"
+              name="password"
+              placeholder="At least 6 characters"
+              autocomplete="current-password"
+              required
+              minlength="6"
+            />
+            <button type="button" id="togglePasswordBtn" class="icon-btn icon-btn--ghost" aria-label="Show password" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="authConfirmPasswordWrap" class="field hidden">
+          <label for="authConfirmPassword">Confirm password</label>
+          <input
+            type="password"
+            id="authConfirmPassword"
+            name="confirmPassword"
+            placeholder="Repeat password"
+            autocomplete="new-password"
+            minlength="6"
+          />
+        </div>
+
+        <div id="authError" class="alert alert--error hidden" role="alert"></div>
+
+        <button type="submit" id="authSubmitBtn" class="btn btn--primary btn--block">
+          Sign in
+        </button>
+      </form>
+
+      <p id="authSignupDisabledNote" class="auth-note hidden">
+        New accounts are created by your circle owner. Ask them for your username and password.
+      </p>
+      <p id="authOfflineHint" class="auth-note hidden">
+        You appear offline. Reconnect to sign in for the first time.
+      </p>
+    </div>
+  </div>
+
+  <!-- ============================
+       MAIN APP SHELL
+       ============================ -->
+  <div id="appShell" class="app-shell hidden">
+
+    <!-- Persistent Status Banners -->
+    <div id="offlineBanner" class="banner banner--warning hidden" role="status" aria-live="polite">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="2" x2="22" y1="2" y2="22" />
+        <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+        <path d="M5 12.86a10 10 0 0 1 5.17-2.69" />
+        <path d="M16.72 11.06A10 10 0 0 1 19 12.55" />
+        <path d="M1.42 9a15.9 15.9 0 0 1 4.7-2.88" />
+        <path d="M10.71 5.05A16 16 0 0 1 22.58 9" />
+        <line x1="12" x2="12.01" y1="20" y2="20" />
+      </svg>
+      <span>Offline — showing cached data. Changes sync when reconnected.</span>
+    </div>
+
+    <div id="readonlyBanner" class="banner banner--readonly hidden" role="status" aria-live="polite">
+      <div class="banner__left">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        <span id="readonlyBannerText">Viewing Friend · Read-only</span>
+      </div>
+      <button type="button" id="readonlyBackBtn" class="btn btn--xs btn--surface">Back to Me</button>
+    </div>
+
+    <!-- Main Scrollable Viewport -->
+    <main id="mainContent" class="main-content">
+
+      <!-- =========================================
+           VIEW 1: DASHBOARD (CENTER HOME TAB)
+           ========================================= -->
+      <section id="view-dashboard" class="view is-active" aria-labelledby="dashGreeting">
+        <header class="view-header">
+          <div class="view-header__text">
+            <p id="dashDate" class="eyebrow">Mon, 21 Dec 2026</p>
+            <h1 id="dashGreeting" class="view-title">Hi, Student</h1>
+            <button type="button" id="dashSemesterPill" class="pill-chip pill-chip--accent">
+              <span class="dot"></span>
+              <span id="dashSemesterLabel">No active semester</span>
+            </button>
+          </div>
+          <button type="button" id="dashQuickAddBtn" class="icon-btn icon-btn--primary" aria-label="Quick add">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        </header>
+
+        <!-- Onboarding Prompt (shown when no semester/subjects yet) -->
+        <div id="dashOnboardingCard" class="card card--accent-soft hidden">
+          <h2 class="card__title">Welcome to <span data-app-name>UniTrack</span></h2>
+          <p class="card__sub">Add your current semester and subjects to start tracking deadlines, quizzes, and your weekly timetable.</p>
+          <div class="btn-row">
+            <button type="button" id="dashSetupSemBtn" class="btn btn--primary btn--sm">Add semester</button>
+            <button type="button" id="dashLoadExampleBtn" class="btn btn--secondary btn--sm">Load example subject</button>
+          </div>
+        </div>
+
+        <!-- "Don't Miss Out" Urgent Card -->
+        <section id="urgentCard" class="card card--urgent" aria-labelledby="urgentCardTitle">
+          <div class="card__header">
+            <div class="card__title-group">
+              <span class="card__icon-dot" aria-hidden="true">!</span>
+              <div>
+                <h2 id="urgentCardTitle" class="card__title">Don't Miss Out</h2>
+                <p class="card__sub">Overdue &amp; due within 7 days</p>
+              </div>
+            </div>
+            <span id="urgentCountBadge" class="badge badge--overdue">0</span>
+          </div>
+          <div id="urgentList" class="urgent-list"></div>
+        </section>
+
+        <!-- 4 Compact Tappable KPI Cards -->
+        <div class="kpi-grid" role="group" aria-label="Key progress metrics">
+          <button type="button" class="kpi-card" data-kpi-action="week">
+            <span id="kpiDueWeek" class="kpi-card__value">0</span>
+            <span class="kpi-card__label">Due this week</span>
+          </button>
+          <button type="button" class="kpi-card" data-kpi-action="quizzes">
+            <span id="kpiQuizzes" class="kpi-card__value">0</span>
+            <span class="kpi-card__label">Quizzes &amp; tests</span>
+          </button>
+          <button type="button" class="kpi-card kpi-card--danger" data-kpi-action="overdue">
+            <span id="kpiOverdue" class="kpi-card__value">0</span>
+            <span class="kpi-card__label">Overdue / 24h</span>
+          </button>
+          <button type="button" class="kpi-card kpi-card--done" data-kpi-action="done">
+            <span id="kpiDonePct" class="kpi-card__value">0%</span>
+            <span class="kpi-card__label">Overall done</span>
+          </button>
+        </div>
+
+        <!-- Quick-Action "What to do next" Checklist -->
+        <section id="nextChecklistCard" class="card" aria-labelledby="nextChecklistTitle">
+          <div class="card__header">
+            <div>
+              <h2 id="nextChecklistTitle" class="card__title">What to do next</h2>
+              <p class="card__sub">Unchecked prep steps from upcoming dues</p>
+            </div>
+          </div>
+          <div id="nextChecklistList" class="checklist-list"></div>
+        </section>
+
+        <!-- Today's Classes Strip -->
+        <section id="todayClassesCard" class="card" aria-labelledby="todayClassesTitle">
+          <div class="card__header">
+            <div>
+              <h2 id="todayClassesTitle" class="card__title">Today's classes</h2>
+              <p id="todayClassesSub" class="card__sub">Your schedule for today</p>
+            </div>
+            <button type="button" id="dashOpenTimetableBtn" class="btn btn--text btn--sm">Edit</button>
+          </div>
+          <div id="todayClassesList" class="class-strip"></div>
+        </section>
+
+        <!-- Friends Today Quick Peek -->
+        <section id="friendsPeekCard" class="card" aria-labelledby="friendsPeekTitle">
+          <div class="card__header">
+            <div>
+              <h2 id="friendsPeekTitle" class="card__title">Friends today</h2>
+              <p class="card__sub">Tap to view their day read-only</p>
+            </div>
+            <button type="button" id="dashOpenFriendsBtn" class="btn btn--text btn--sm">See all</button>
+          </div>
+          <div id="friendsPeekList" class="h-scroll-chips"></div>
+        </section>
+      </section>
+
+      <!-- =========================================
+           VIEW 2: SUBJECTS & SEMESTER SETUP
+           ========================================= -->
+      <section id="view-subjects" class="view" aria-labelledby="subjectsViewTitle">
+        <header class="view-header">
+          <div class="view-header__text">
+            <h1 id="subjectsViewTitle" class="view-title">Subjects</h1>
+            <div class="inline-controls">
+              <select id="subjectsSemesterSelect" class="select-pill" aria-label="Select semester">
+                <option value="">No semesters yet</option>
+              </select>
+              <button type="button" id="openSemestersBtn" class="btn btn--secondary btn--xs">Manage</button>
+            </div>
+          </div>
+          <button type="button" id="addSubjectBtn" class="btn btn--primary btn--sm">
+            + Subject
+          </button>
+        </header>
+
+        <div id="subjectsStatsBar" class="stats-bar hidden">
+          <span id="subjectsCountStat">0 subjects</span>
+          <span class="sep">·</span>
+          <span id="subjectsCreditsStat">0 credits</span>
+          <span class="sep">·</span>
+          <span id="subjectsOpenDuesStat">0 open dues</span>
+        </div>
+
+        <div id="subjectsFilterRow" class="filter-chips hidden" role="group" aria-label="Filter assessments inside subjects">
+          <button type="button" class="filter-chip is-active" data-subj-filter="all">All dues</button>
+          <button type="button" class="filter-chip" data-subj-filter="open">Not done</button>
+          <button type="button" class="filter-chip" data-subj-filter="done">Done</button>
+          <button type="button" class="filter-chip" data-subj-filter="private">Private</button>
+        </div>
+
+        <div id="subjectsList" class="stack-list"></div>
+
+        <div id="subjectsEmptyState" class="empty-state hidden">
+          <div class="empty-state__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+            </svg>
+          </div>
+          <h3>Add your semester &amp; subjects</h3>
+          <p>Start by creating your active semester, then add enrolled subjects, quizzes, labs, and deadlines.</p>
+          <div class="btn-row btn-row--center">
+            <button type="button" id="emptyAddSemBtn" class="btn btn--primary btn--sm">Add semester</button>
+            <button type="button" id="loadExampleBtn" class="btn btn--secondary btn--sm">Load example subject</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================
+           VIEW 3: CALENDAR (MONTH + AGENDA)
+           ========================================= -->
+      <section id="view-calendar" class="view" aria-labelledby="calendarViewTitle">
+        <header class="view-header view-header--compact">
+          <h1 id="calendarViewTitle" class="view-title">Calendar</h1>
+          <div class="cal-nav">
+            <button type="button" id="calPrevMonth" class="icon-btn icon-btn--surface" aria-label="Previous month">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+            </button>
+            <button type="button" id="calTodayBtn" class="btn btn--secondary btn--xs">Today</button>
+            <button type="button" id="calNextMonth" class="icon-btn icon-btn--surface" aria-label="Next month">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Person Switcher (Me + Friends Overlay) -->
+        <div id="calPersonSwitcher" class="h-scroll-chips h-scroll-chips--compact" role="group" aria-label="View calendar for"></div>
+
+        <!-- Category Filter Bar -->
+        <div id="calFilterBar" class="filter-chips" role="group" aria-label="Filter calendar items">
+          <button type="button" class="filter-chip is-active" data-cal-filter="all">All</button>
+          <button type="button" class="filter-chip" data-cal-filter="assignments">Assignments / Labs</button>
+          <button type="button" class="filter-chip" data-cal-filter="exams">Quizzes / Exams</button>
+        </div>
+
+        <!-- Month Grid Card -->
+        <div class="card card--calendar">
+          <div class="cal-month-bar">
+            <h2 id="calMonthLabel" class="card__title">December 2026</h2>
+            <div class="cal-legend" aria-hidden="true">
+              <span class="legend-item"><i class="dot dot--assignment"></i>Due</span>
+              <span class="legend-item"><i class="dot dot--exam"></i>Quiz/Exam</span>
+              <span class="legend-item"><i class="dot dot--presentation"></i>Present</span>
+            </div>
+          </div>
+          <div class="cal-weekdays" aria-hidden="true">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+          </div>
+          <div id="calGrid" class="cal-grid" role="grid" aria-label="Monthly calendar"></div>
+        </div>
+
+        <!-- Day Agenda Below -->
+        <section id="calAgendaCard" class="card" aria-labelledby="calAgendaTitle">
+          <div class="card__header">
+            <div>
+              <h2 id="calAgendaTitle" class="card__title">Selected day</h2>
+              <p id="calAgendaSub" class="card__sub">Classes and deadlines</p>
+            </div>
+            <button type="button" id="calAddDueBtn" class="btn btn--secondary btn--xs">+ Add due</button>
+          </div>
+          <div class="agenda-block">
+            <h3 class="agenda-label">Classes</h3>
+            <div id="calAgendaClasses" class="class-strip"></div>
+          </div>
+          <div class="agenda-block">
+            <h3 class="agenda-label">Deadlines &amp; Quizzes</h3>
+            <div id="calAgendaDues" class="stack-list stack-list--tight"></div>
+          </div>
+        </section>
+      </section>
+
+      <!-- =========================================
+           VIEW 4: FRIENDS (READ-ONLY VIEWER + FREE TIME)
+           ========================================= -->
+      <section id="view-friends" class="view" aria-labelledby="friendsViewTitle">
+        <!-- Sub-view A: Circle Hub -->
+        <div id="friendsHubView">
+          <header class="view-header">
+            <div class="view-header__text">
+              <h1 id="friendsViewTitle" class="view-title">Friends</h1>
+              <p class="view-subtitle">View-only days, schedules &amp; shared free time</p>
+            </div>
+            <button type="button" id="openFreeTimeBtn" class="btn btn--primary btn--sm" aria-expanded="false">
+              Free time
+            </button>
+          </header>
+
+          <!-- Common Free Time Finder -->
+          <section id="freeTimePanel" class="card card--accent-soft hidden" aria-labelledby="freeTimeTitle">
+            <div class="card__header">
+              <div>
+                <h2 id="freeTimeTitle" class="card__title">Common Free Time Finder</h2>
+                <p class="card__sub">Pick 2+ people to highlight open blocks (08:00 – 20:00)</p>
+              </div>
+              <button type="button" id="closeFreeTimeBtn" class="icon-btn icon-btn--ghost" aria-label="Close free time finder">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div id="freeTimeMemberChips" class="chip-wrap" role="group" aria-label="Select people to compare"></div>
+            <div class="inline-controls inline-controls--spaced">
+              <select id="freeTimeDaySelect" class="select-pill" aria-label="Filter day">
+                <option value="all">Mon – Fri (Whole week)</option>
+                <option value="1">Monday</option>
+                <option value="2">Tuesday</option>
+                <option value="3">Wednesday</option>
+                <option value="4">Thursday</option>
+                <option value="5">Friday</option>
+                <option value="6">Saturday</option>
+                <option value="0">Sunday</option>
+              </select>
+              <select id="freeTimeMinGap" class="select-pill" aria-label="Minimum free duration">
+                <option value="30">30 min+</option>
+                <option value="60" selected>1 hr+</option>
+                <option value="90">1.5 hr+</option>
+                <option value="120">2 hr+</option>
+              </select>
+            </div>
+            <div id="freeTimeResults" class="free-time-results"></div>
+          </section>
+
+          <div class="field field--compact">
+            <input type="search" id="friendsSearchInput" placeholder="Search friends by name or username…" aria-label="Search friends" />
+          </div>
+
+          <div id="friendsList" class="stack-list"></div>
+
+          <div id="friendsEmptyState" class="empty-state hidden">
+            <div class="empty-state__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+              </svg>
+            </div>
+            <h3>No friends yet</h3>
+            <p>Once your friends create accounts using this same app link, their days and timetables will appear here automatically (read-only).</p>
+          </div>
+        </div>
+
+        <!-- Sub-view B: Individual Friend Read-Only Detail -->
+        <div id="friendDetailView" class="hidden">
+          <div class="detail-topbar">
+            <button type="button" id="friendBackBtn" class="btn btn--secondary btn--xs">
+              ← All friends
+            </button>
+            <span class="badge badge--readonly">Read-only</span>
+          </div>
+
+          <div class="card friend-hero">
+            <div id="friendDetailAvatar" class="avatar avatar--lg">AB</div>
+            <div class="friend-hero__meta">
+              <h2 id="friendDetailName" class="card__title">Friend Name</h2>
+              <p id="friendDetailHandle" class="card__sub">@username</p>
+              <span id="friendDetailSem" class="pill-chip pill-chip--subtle">Active semester</span>
+            </div>
+          </div>
+
+          <div id="friendDetailTabs" class="segmented segmented--scroll" role="tablist" aria-label="Friend schedule tabs">
+            <button type="button" class="segmented__btn is-active" role="tab" aria-selected="true" data-ftab="today">Today</button>
+            <button type="button" class="segmented__btn" role="tab" aria-selected="false" data-ftab="week">Next 7d</button>
+            <button type="button" class="segmented__btn" role="tab" aria-selected="false" data-ftab="timetable">Timetable</button>
+            <button type="button" class="segmented__btn" role="tab" aria-selected="false" data-ftab="subjects">Subjects</button>
+          </div>
+
+          <div id="friendDetailContent" class="stack-list"></div>
+        </div>
+      </section>
+
+      <!-- =========================================
+           VIEW 5: MORE (TIMETABLE, PLANNER, GRADES, ACCOUNT)
+           ========================================= -->
+      <section id="view-more" class="view" aria-labelledby="moreViewTitle">
+
+        <!-- More Hub -->
+        <div id="moreHubView">
+          <header class="view-header view-header--compact">
+            <h1 id="moreViewTitle" class="view-title">More</h1>
+          </header>
+
+          <!-- Profile Card -->
+          <div id="moreProfileCard" class="card profile-card">
+            <div id="moreAvatar" class="avatar avatar--lg">ME</div>
+            <div class="profile-card__info">
+              <h2 id="moreDisplayName" class="card__title">Student</h2>
+              <p id="moreUsername" class="card__sub">@student</p>
+              <p id="moreStatusNote" class="profile-card__note hidden"></p>
+            </div>
+            <button type="button" id="editProfileBtn" class="btn btn--secondary btn--xs">Edit</button>
+          </div>
+
+          <!-- Feature Navigation Cards -->
+          <div class="menu-group">
+            <button type="button" class="menu-row" data-more-nav="timetable">
+              <span class="menu-row__icon menu-row__icon--indigo" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="18" height="18" x="3" y="4" rx="2" />
+                  <path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />
+                </svg>
+              </span>
+              <span class="menu-row__body">
+                <strong>Weekly Timetable</strong>
+                <small>Lectures, labs, tutorials &amp; rooms</small>
+              </span>
+              <span class="menu-row__chev" aria-hidden="true">›</span>
+            </button>
+
+            <button type="button" class="menu-row" data-more-nav="planner">
+              <span class="menu-row__icon menu-row__icon--blue" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+                  <rect width="6" height="4" x="9" y="3" rx="1" />
+                  <path d="m9 14 2 2 4-4" />
+                </svg>
+              </span>
+              <span class="menu-row__body">
+                <strong>Next-Sem Course Planner</strong>
+                <small>Target codes, backups, credits &amp; quick copy</small>
+              </span>
+              <span class="menu-row__chev" aria-hidden="true">›</span>
+            </button>
+
+            <button type="button" class="menu-row" data-more-nav="grades">
+              <span class="menu-row__icon menu-row__icon--green" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 3v18h18" />
+                  <path d="m19 9-5 5-4-4-3 3" />
+                </svg>
+              </span>
+              <span class="menu-row__body">
+                <strong>Carry Mark &amp; GPA Notes</strong>
+                <small>Private weightages, scores &amp; GPA memos</small>
+              </span>
+              <span class="menu-row__chev" aria-hidden="true">›</span>
+            </button>
+
+            <button type="button" id="moreSemestersBtn" class="menu-row">
+              <span class="menu-row__icon menu-row__icon--amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+                  <path d="m3.3 7 8.7 5 8.7-5M12 22V12" />
+                </svg>
+              </span>
+              <span class="menu-row__body">
+                <strong>Manage &amp; Archive Semesters</strong>
+                <small id="moreSemCountText">Switch active semester or archive past ones</small>
+              </span>
+              <span class="menu-row__chev" aria-hidden="true">›</span>
+            </button>
+          </div>
+
+          <!-- Install App Card -->
+          <section id="moreInstallCard" class="card">
+            <div class="card__header">
+              <div>
+                <h2 class="card__title">Install <span data-app-name>UniTrack</span></h2>
+                <p class="card__sub">Launch fullscreen from your home screen with offline access</p>
+              </div>
+            </div>
+            <button type="button" id="installPwaBtn" class="btn btn--primary btn--sm btn--block hidden">
+              Install app on this device
+            </button>
+            <div id="iosInstallTip" class="tip-box">
+              <strong>iPhone / iPad:</strong> Tap <strong>Share</strong> (square with arrow) in Safari, then choose <strong>Add to Home Screen</strong>.
+            </div>
+            <p id="installedAppNote" class="field-hint hidden">
+              You're running the installed app. Nice!
+            </p>
+          </section>
+
+          <!-- Starter Data & Account Controls -->
+          <div class="menu-group">
+            <button type="button" id="moreLoadExampleBtn" class="menu-row">
+              <span class="menu-row__body">
+                <strong>Load example subject &amp; dues</strong>
+                <small>Quickly populate sample data for testing</small>
+              </span>
+              <span class="menu-row__chev" aria-hidden="true">+</span>
+            </button>
+            <div class="menu-row menu-row--static">
+              <span class="menu-row__body">
+                <strong>Appearance</strong>
+                <small>Automatic Light &amp; Dark (follows device setting)</small>
+              </span>
+              <span class="pill-chip pill-chip--subtle">Auto</span>
+            </div>
+            <div class="menu-row menu-row--static">
+              <span class="menu-row__body">
+                <strong>Connection &amp; sync</strong>
+                <small id="moreSyncStatus">Synced · Offline cache enabled</small>
+              </span>
+            </div>
+          </div>
+
+          <button type="button" id="signOutBtn" class="btn btn--danger-soft btn--block">
+            Sign out
+          </button>
+
+          <p class="app-footer"><span data-app-name>UniTrack</span> · Client-side PWA</p>
+        </div>
+
+        <!-- More Sub-view: Weekly Timetable Builder -->
+        <div id="moreTimetableSection" class="hidden">
+          <div class="detail-topbar">
+            <button type="button" class="btn btn--secondary btn--xs" data-more-back>← More</button>
+            <button type="button" id="addTimetableSlotBtn" class="btn btn--primary btn--xs">+ Class slot</button>
+          </div>
+          <h2 class="view-title view-title--sm">Weekly Timetable</h2>
+          <div class="inline-controls inline-controls--spaced">
+            <div class="segmented segmented--compact" role="tablist" aria-label="Timetable layout">
+              <button type="button" id="ttViewDayBtn" class="segmented__btn is-active" role="tab" aria-selected="true">Day list</button>
+              <button type="button" id="ttViewGridBtn" class="segmented__btn" role="tab" aria-selected="false">Week grid</button>
+            </div>
+          </div>
+          <div id="ttDayStrip" class="day-strip" role="group" aria-label="Pick weekday"></div>
+          <div id="ttContent" class="stack-list"></div>
+        </div>
+
+        <!-- More Sub-view: Next-Sem Course Planner -->
+        <div id="morePlannerSection" class="hidden">
+          <div class="detail-topbar">
+            <button type="button" class="btn btn--secondary btn--xs" data-more-back>← More</button>
+            <button type="button" id="addPlanCourseBtn" class="btn btn--primary btn--xs">+ Course</button>
+          </div>
+          <div class="section-headline">
+            <h2 class="view-title view-title--sm">Next-Sem Planner</h2>
+            <span id="plannerTotalCredits" class="pill-chip pill-chip--accent">0 credits</span>
+          </div>
+          <p class="view-subtitle">Save target codes, backup sections &amp; preferred times for registration morning.</p>
+          <div id="plannerList" class="stack-list"></div>
+          <div id="plannerEmptyState" class="empty-state hidden">
+            <h3>No planned courses yet</h3>
+            <p>Add subjects you plan to register next semester to track total credits and copy codes in one tap.</p>
+          </div>
+        </div>
+
+        <!-- More Sub-view: Carry Mark & GPA Notes -->
+        <div id="moreGradesSection" class="hidden">
+          <div class="detail-topbar">
+            <button type="button" class="btn btn--secondary btn--xs" data-more-back>← More</button>
+            <span class="badge badge--private">Owner only</span>
+          </div>
+          <h2 class="view-title view-title--sm">Carry Mark &amp; GPA Notes</h2>
+          <p class="view-subtitle">Personal scores and GPA notes stay strictly private on your account.</p>
+
+          <div class="card">
+            <h3 class="card__title">Personal GPA / target memo</h3>
+            <form id="gpaNoteForm" class="form-stack">
+              <div class="field-row">
+                <div class="field">
+                  <label for="gpaTargetInput">Target GPA / CGPA</label>
+                  <input type="text" id="gpaTargetInput" placeholder="e.g. 3.70" maxlength="16" />
+                </div>
+                <div class="field">
+                  <label for="gpaCurrentInput">Current CGPA</label>
+                  <input type="text" id="gpaCurrentInput" placeholder="e.g. 3.55" maxlength="16" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="gpaMemoInput">Private notes</label>
+                <textarea id="gpaMemoInput" rows="3" placeholder="Carry mark breakdown, retake reminders, scholarship threshold…"></textarea>
+              </div>
+              <button type="submit" id="saveGpaNoteBtn" class="btn btn--primary btn--sm">Save private memo</button>
+            </form>
+          </div>
+
+          <h3 class="section-label">Tracked carry marks by subject</h3>
+          <div id="gradesBreakdownList" class="stack-list"></div>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- ============================
+         FIXED 5-TAB BOTTOM NAV BAR
+         ============================ -->
+    <nav id="bottomNav" class="bottom-nav" aria-label="Primary navigation">
+      <button type="button" class="nav-tab" data-tab="subjects" aria-controls="view-subjects">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+        </svg>
+        <span>Subjects</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-tab="calendar" aria-controls="view-calendar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect width="18" height="18" x="3" y="4" rx="2" />
+          <line x1="16" x2="16" y1="2" y2="6" />
+          <line x1="8" x2="8" y1="2" y2="6" />
+          <line x1="3" x2="21" y1="10" y2="10" />
+        </svg>
+        <span>Calendar</span>
+      </button>
+
+      <button type="button" class="nav-tab nav-tab--center is-active" data-tab="dashboard" aria-controls="view-dashboard" aria-current="page">
+        <span class="nav-tab__pill">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="7" height="9" x="3" y="3" rx="1.5" />
+            <rect width="7" height="5" x="14" y="3" rx="1.5" />
+            <rect width="7" height="9" x="14" y="12" rx="1.5" />
+            <rect width="7" height="5" x="3" y="16" rx="1.5" />
+          </svg>
+        </span>
+        <span>Dashboard</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-tab="friends" aria-controls="view-friends">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+        <span>Friends</span>
+      </button>
+
+      <button type="button" class="nav-tab" data-tab="more" aria-controls="view-more">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="1.4" />
+          <circle cx="19" cy="12" r="1.4" />
+          <circle cx="5" cy="12" r="1.4" />
+        </svg>
+        <span>More</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ============================
+       MODALS & BOTTOM SHEETS
+       ============================ -->
+  <div id="modalBackdrop" class="modal-backdrop hidden" aria-hidden="true">
+
+    <!-- Quick Add Sheet -->
+    <div id="quickAddModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="quickAddTitle">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__header">
+        <h2 id="quickAddTitle" class="sheet__title">Quick add</h2>
+        <button type="button" class="icon-btn icon-btn--ghost" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="sheet__body">
+        <div class="menu-group">
+          <button type="button" class="menu-row" data-quick-add="assessment">
+            <span class="menu-row__body"><strong>New Assessment / Due</strong><small>Quiz, lab, assignment, exam, report…</small></span>
+            <span class="menu-row__chev">+</span>
+          </button>
+          <button type="button" class="menu-row" data-quick-add="subject">
+            <span class="menu-row__body"><strong>New Subject</strong><small>Course code, credits, color &amp; links</small></span>
+            <span class="menu-row__chev">+</span>
+          </button>
+          <button type="button" class="menu-row" data-quick-add="timetable">
+            <span class="menu-row__body"><strong>New Class Slot</strong><small>Recurring weekly lecture, lab or tutorial</small></span>
+            <span class="menu-row__chev">+</span>
+          </button>
+          <button type="button" class="menu-row" data-quick-add="semester">
+            <span class="menu-row__body"><strong>New Semester</strong><small>e.g. Sem 1 2026/2027</small></span>
+            <span class="menu-row__chev">+</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Semester Manager Modal -->
+    <div id="semesterModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="semesterModalTitle">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__header">
+        <h2 id="semesterModalTitle" class="sheet__title">Manage Semesters</h2>
+        <button type="button" class="icon-btn icon-btn--ghost" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <div class="sheet__body">
+        <form id="semesterForm" class="form-stack card card--inset">
+          <input type="hidden" id="semEditId" />
+          <div class="field">
+            <label for="semNameInput">Semester name</label>
+            <input type="text" id="semNameInput" placeholder="e.g. Sem 1 2026/2027" required maxlength="50" />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="semStartInput">Start date</label>
+              <input type="date" id="semStartInput" />
+            </div>
+            <div class="field">
+              <label for="semEndInput">End date</label>
+              <input type="date" id="semEndInput" />
+            </div>
+          </div>
+          <label class="toggle-row">
+            <span>Set as active semester</span>
+            <input type="checkbox" id="semActiveToggle" checked />
+          </label>
+          <div class="btn-row">
+            <button type="submit" id="semSubmitBtn" class="btn btn--primary btn--sm">Save semester</button>
+            <button type="button" id="semCancelEditBtn" class="btn btn--secondary btn--sm hidden">Cancel edit</button>
+          </div>
+        </form>
+
+        <h3 class="section-label">Your semesters</h3>
+        <div id="semesterList" class="stack-list stack-list--tight"></div>
+      </div>
+    </div>
+
+    <!-- Subject Modal -->
+    <div id="subjectModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="subjectModalTitle">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__header">
+        <h2 id="subjectModalTitle" class="sheet__title">Add Subject</h2>
+        <button type="button" class="icon-btn icon-btn--ghost" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <form id="subjectForm" class="sheet__body form-stack">
+        <input type="hidden" id="subjEditId" />
+        <div class="field">
+          <label for="subjSemesterSelect">Semester</label>
+          <select id="subjSemesterSelect" required></select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="subjCodeInput">Subject code</label>
+            <input type="text" id="subjCodeInput" placeholder="e.g. CSC204" required maxlength="20" />
+          </div>
+          <div class="field field--narrow">
+            <label for="subjCreditsInput">Credits</label>
+            <input type="number" id="subjCreditsInput" min="0" max="20" step="0.5" value="3" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="subjNameInput">Subject name</label>
+          <input type="text" id="subjNameInput" placeholder="e.g. Data Structures" required maxlength="80" />
+        </div>
+        <div class="field">
+          <label>Color tag</label>
+          <div id="subjColorSwatches" class="color-swatches" role="radiogroup" aria-label="Subject color"></div>
+          <input type="hidden" id="subjColorInput" value="#3B49DF" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="subjLecturerInput">Lecturer (optional)</label>
+            <input type="text" id="subjLecturerInput" placeholder="e.g. Dr. Hafiz" maxlength="60" />
+          </div>
+          <div class="field">
+            <label for="subjSectionInput">Section / Group</label>
+            <input type="text" id="subjSectionInput" placeholder="e.g. G2 / S1" maxlength="24" />
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-header">
+            <label>Quick links (optional)</label>
+            <button type="button" id="addSubjectLinkBtn" class="btn btn--text btn--xs">+ Add link</button>
+          </div>
+          <div id="subjLinksContainer" class="dynamic-rows"></div>
+          <small class="field-hint">E-learning portal, WhatsApp/Telegram group, Drive, or GitHub repo.</small>
+        </div>
+        <div class="sheet__footer">
+          <button type="button" id="subjDeleteBtn" class="btn btn--danger-soft btn--sm hidden">Delete</button>
+          <button type="submit" id="subjSubmitBtn" class="btn btn--primary btn--sm">Save subject</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Assessment / Due Modal -->
+    <div id="assessmentModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="assessModalTitle">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__header">
+        <h2 id="assessModalTitle" class="sheet__title">Add Assessment</h2>
+        <button type="button" class="icon-btn icon-btn--ghost" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <form id="assessmentForm" class="sheet__body form-stack">
+        <input type="hidden" id="assessEditId" />
+        <div class="field">
+          <label for="assessSubjectSelect">Subject</label>
+          <select id="assessSubjectSelect" required></select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="assessTypeSelect">Type</label>
+            <select id="assessTypeSelect" required>
+              <option value="Assignment">Assignment</option>
+              <option value="Lab">Lab</option>
+              <option value="Quiz">Quiz</option>
+              <option value="Test / Midterm">Test / Midterm</option>
+              <option value="Project">Project</option>
+              <option value="Presentation">Presentation</option>
+              <option value="Final Exam">Final Exam</option>
+              <option value="Report">Report</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="assessModeSelect">Mode</label>
+            <select id="assessModeSelect">
+              <option value="Individual">Individual</option>
+              <option value="Group">Group</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="assessTitleInput">Title</label>
+          <input type="text" id="assessTitleInput" placeholder="e.g. Lab 3 Report / Quiz 1: Ch 1–3" required maxlength="90" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="assessDueDateInput">Due date</label>
+            <input type="date" id="assessDueDateInput" required />
+          </div>
+          <div class="field field--narrow">
+            <label for="assessDueTimeInput">Time</label>
+            <input type="time" id="assessDueTimeInput" value="23:59" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="assessPlatformInput">Submission platform / location</label>
+          <input type="text" id="assessPlatformInput" placeholder="e.g. LMS Upload, Email, Hardcopy, Lab 2" maxlength="80" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="assessWeightInput">Weightage % (opt.)</label>
+            <input type="number" id="assessWeightInput" min="0" max="100" step="0.5" placeholder="e.g. 15" />
+          </div>
+          <div class="field">
+            <label for="assessStatusSelect">Status</label>
+            <select id="assessStatusSelect">
+              <option value="Not started">Not started</option>
+              <option value="In progress">In progress</option>
+              <option value="Submitted / Done">Submitted / Done</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="assessScoreInput">Score / Mark (optional, private)</label>
+          <input type="text" id="assessScoreInput" placeholder="e.g. 18/20 or 85% (only visible to you)" maxlength="30" />
+        </div>
+
+        <!-- "What to send / prepare" Checklist -->
+        <div class="field">
+          <label>What to send / prepare checklist</label>
+          <div class="inline-add">
+            <input type="text" id="assessNewCheckInput" placeholder="e.g. Export PDF, bring calculator…" maxlength="80" />
+            <button type="button" id="assessAddCheckBtn" class="btn btn--secondary btn--sm">Add</button>
+          </div>
+          <div id="assessChecklistItems" class="dynamic-rows"></div>
+        </div>
+
+        <div class="field">
+          <label for="assessNotesInput">Notes</label>
+          <textarea id="assessNotesInput" rows="2" placeholder="Rubric hints, chapters covered, teammate tasks…"></textarea>
+        </div>
+
+        <label class="toggle-row toggle-row--card">
+          <div>
+            <strong>Keep private</strong>
+            <small>Hide this assessment completely from friends</small>
+          </div>
+          <input type="checkbox" id="assessPrivateToggle" />
+        </label>
+
+        <div class="sheet__footer">
+          <button type="button" id="assessDeleteBtn" class="btn btn--danger-soft btn--sm hidden">Delete</button>
+          <button type="submit" id="assessSubmitBtn" class="btn btn--primary btn--sm">Save assessment</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Timetable Slot Modal -->
+    <div id="timetableModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="ttModalTitle">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__header">
+        <h2 id="ttModalTitle" class="sheet__title">Add Class Slot</h2>
+        <button type="button" class="icon-btn icon-btn--ghost" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <form id="timetableForm" class="sheet__body form-stack">
+        <input type="hidden" id="ttEditId" />
+        <div class="field">
+          <label for="ttSubjectSelect">Subject</label>
+          <select id="ttSubjectSelect" required></select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="ttTypeSelect">Class type</label>
+            <select id="ttTypeSelect">
+              <option value="Lecture">Lecture</option>
+              <option value="Lab">Lab</option>
+              <option value="Tutorial">Tutorial</option>
+              <option value="Seminar">Seminar</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="ttDaySelect">Day</label>
+            <select id="ttDaySelect" required>
+              <option value="1">Monday</option>
+              <option value="2">Tuesday</option>
+              <option value="3">Wednesday</option>
+              <option value="4">Thursday</option>
+              <option value="5">Friday</option>
+              <option value="6">Saturday</option>
+              <option value="0">Sunday</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="ttStartInput">Start time</label>
+            <input type="time" id="ttStartInput" value="08:00" required />
+          </div>
+          <div class="field">
+            <label for="ttEndInput">End time</label>
+            <input type="time" id="ttEndInput" value="10:00" required />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="ttRoomInput">Room / Hall</label>
+            <input type="text" id="ttRoomInput" placeholder="e.g. BK3 / Lab 2" maxlength="40" />
+          </div>
+          <div class="field">
+            <label for="ttLecturerInput">Lecturer (optional)</label>
+            <input type="text" id="ttLecturerInput" placeholder="Defaults to subject" maxlength="60" />
+          </div>
+        </div>
+        <div class="sheet__footer">
+          <button type="button" id="ttDeleteBtn" class="btn btn--danger-soft btn--sm hidden">Delete</button>
+          <button type="submit" id="ttSubmitBtn" class="btn btn--primary btn--sm">Save class slot</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Next-Sem Course Plan Modal -->
+    <div id="plannerModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="plannerModalTitle">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__header">
+        <h2 id="plannerModalTitle" class="sheet__title">Plan Next-Sem Course</h2>
+        <button type="button" class="icon-btn icon-btn--ghost" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <form id="plannerForm" class="sheet__body form-stack">
+        <input type="hidden" id="planEditId" />
+        <div class="field-row">
+          <div class="field">
+            <label for="planCodeInput">Target course code</label>
+            <input type="text" id="planCodeInput" placeholder="e.g. CSC301" required maxlength="24" />
+          </div>
+          <div class="field field--narrow">
+            <label for="planCreditsInput">Credits</label>
+            <input type="number" id="planCreditsInput" min="0" max="20" step="0.5" value="3" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="planNameInput">Course name</label>
+          <input type="text" id="planNameInput" placeholder="e.g. Operating Systems" required maxlength="80" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="planSectionInput">Preferred section / time</label>
+            <input type="text" id="planSectionInput" placeholder="e.g. S1 (Mon 10am)" maxlength="60" />
+          </div>
+          <div class="field">
+            <label for="planBackupInput">Backup section(s)</label>
+            <input type="text" id="planBackupInput" placeholder="e.g. S2, S4" maxlength="60" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="planPrereqInput">Prerequisites (optional)</label>
+          <input type="text" id="planPrereqInput" placeholder="e.g. CSC204 (Pass)" maxlength="80" />
+        </div>
+        <div class="field">
+          <label for="planPrioritySelect">Priority</label>
+          <select id="planPrioritySelect">
+            <option value="Core">Core / Must take</option>
+            <option value="Elective">Elective</option>
+            <option value="Backup">Backup option</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="planNotesInput">Notes</label>
+          <textarea id="planNotesInput" rows="2" placeholder="Lecturer recommendations, quota info…"></textarea>
+        </div>
+        <label class="toggle-row toggle-row--card">
+          <div>
+            <strong>Keep private</strong>
+            <small>Hide this planned course from friends</small>
+          </div>
+          <input type="checkbox" id="planPrivateToggle" />
+        </label>
+        <div class="sheet__footer">
+          <button type="button" id="planDeleteBtn" class="btn btn--danger-soft btn--sm hidden">Delete</button>
+          <button type="submit" id="planSubmitBtn" class="btn btn--primary btn--sm">Save course</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Edit Profile Modal -->
+    <div id="profileModal" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__header">
+        <h2 id="profileModalTitle" class="sheet__title">Edit Profile</h2>
+        <button type="button" class="icon-btn icon-btn--ghost" data-close-modal aria-label="Close">✕</button>
+      </div>
+      <form id="profileForm" class="sheet__body form-stack">
+        <div class="field">
+          <label for="profileDisplayNameInput">Display name</label>
+          <input type="text" id="profileDisplayNameInput" required maxlength="40" />
+        </div>
+        <div class="field">
+          <label for="profileStatusNoteInput">Short status note (optional, visible to friends)</label>
+          <input type="text" id="profileStatusNoteInput" placeholder="e.g. Studying at Library L2" maxlength="60" />
+        </div>
+        <div class="sheet__footer">
+          <button type="submit" id="profileSubmitBtn" class="btn btn--primary btn--sm">Save profile</button>
+        </div>
+      </form>
+    </div>
+
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Firebase Compat SDK v10.12.2 -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <!-- App Configuration & Logic -->
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
