@@ -23,8 +23,19 @@
   ];
   const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-  const EXAM_TYPES = new Set(["Quiz", "Test / Midterm", "Final Exam"]);
-  const ASSIGNMENT_TYPES = new Set(["Assignment", "Lab", "Project", "Report", "Other"]);
+  const ALLOWED_ASSESS_TYPES = new Set([
+    "Assignment",
+    "Test",
+    "Quiz",
+    "Project",
+    "Presentation",
+    "Final Exam",
+    "Final Assessment",
+    "Report",
+    "Other"
+  ]);
+  const EXAM_TYPES = new Set(["Quiz", "Test", "Final Exam", "Final Assessment", "Test / Midterm"]);
+  const ASSIGNMENT_TYPES = new Set(["Assignment", "Project", "Report", "Other", "Lab"]);
   const ALLOWED_CLASS_TYPES = new Set(["Lecture", "Lab"]);
 
   /* =========================================================
@@ -35,7 +46,6 @@
   let unsubscribers = [];
   let deferredInstallPrompt = null;
   let authMode = "login";
-  let draftChecklist = [];
   let isOnline = navigator.onLine;
   let hasCacheOnlyData = false;
   let pendingSignupDisplayName = "";
@@ -218,16 +228,19 @@
     return `${username}@${APP_DOMAIN}`;
   }
 
-  function makeId() {
-    return "id_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
-  }
-
   function isDoneStatus(status) {
     return status === "Submitted / Done";
   }
 
   function normalizeClassType(raw) {
     return ALLOWED_CLASS_TYPES.has(raw) ? raw : "Lecture";
+  }
+
+  function normalizeAssessType(raw) {
+    if (ALLOWED_ASSESS_TYPES.has(raw)) return raw;
+    if (raw === "Test / Midterm") return "Test";
+    if (raw === "Lab") return "Assignment";
+    return "Assignment";
   }
 
   function getCountdownInfo(assessment) {
@@ -863,7 +876,7 @@
         if (label === "class overrides") {
           if (!classOverridesWarned) {
             classOverridesWarned = true;
-            toast("Add classOverrides rule in Firestore (Step 3) to sync class changes.", "error");
+            toast("Add classOverrides rule in Firestore to sync class changes.", "error");
           }
           return;
         }
@@ -1329,44 +1342,6 @@
     $("kpiOverdue").textContent = String(overdue24Count);
     $("kpiDonePct").textContent = `${donePct}%`;
 
-    // Quick-Action "What to do next" Checklist
-    const nextSteps = [];
-    sortAssessmentsSoonest(openAssess).forEach((a) => {
-      const items = Array.isArray(a.checklist) ? a.checklist : [];
-      const subj = subjMap[a.subjectId];
-      items.forEach((item, idx) => {
-        if (!item.done) {
-          nextSteps.push({ assessment: a, subj, item, idx });
-        }
-      });
-    });
-
-    const checklistEl = $("nextChecklistList");
-    if (!nextSteps.length) {
-      checklistEl.innerHTML = `<div class="inline-empty">No unchecked prep items. Add a checklist inside any due (e.g. "Export PDF", "Bring calculator").</div>`;
-    } else {
-      const shown = nextSteps.slice(0, 8);
-      checklistEl.innerHTML = shown.map(({ assessment, subj, item, idx }) => {
-        const cd = getCountdownInfo(assessment);
-        return `
-          <div class="check-row">
-            <button type="button" class="check-btn check-btn--square"
-              data-toggle-check="${escapeHtml(assessment.id)}"
-              data-check-idx="${idx}"
-              aria-label="Mark '${escapeHtml(item.text)}' done">
-              ${CHECK_SVG}
-            </button>
-            <div class="check-row__text" data-open-assess="${escapeHtml(assessment.id)}" style="cursor:pointer;">
-              <strong>${escapeHtml(item.text)}</strong>
-              <small>${escapeHtml(subj ? subj.code : "Subject")} · ${escapeHtml(assessment.title)} · ${escapeHtml(cd.label)}</small>
-            </div>
-          </div>
-        `;
-      }).join("") + (nextSteps.length > 8
-        ? `<div class="inline-empty">+${nextSteps.length - 8} more prep steps inside Subjects</div>`
-        : "");
-    }
-
     renderDashboardClasses();
     renderFriendsPeek();
   }
@@ -1413,17 +1388,15 @@
       + (done ? " due-row--done" : "")
       + (!done && cd.isOverdue ? " due-row--overdue" : "");
 
-    const checklist = Array.isArray(a.checklist) ? a.checklist : [];
-    const unchecked = checklist.filter((i) => !i.done);
     const previewParts = [];
-    if (a.platform) previewParts.push(a.platform);
-    if (opts.showPreview && unchecked.length) {
-      previewParts.push(`Next: ${unchecked[0].text}`);
-    } else if (checklist.length) {
-      previewParts.push(`${checklist.length - unchecked.length}/${checklist.length} prep done`);
-    }
+    if (!done && a.status === "In progress") previewParts.push("In progress");
     if (a.mode === "Group") previewParts.push("Group");
-    if (a.weightage) previewParts.push(`${a.weightage}%`);
+    if (opts.showPreview && owner && a.notes) {
+      const cleanNote = String(a.notes).replace(/\s+/g, " ").trim();
+      if (cleanNote) {
+        previewParts.push(cleanNote.length > 60 ? cleanNote.slice(0, 57) + "…" : cleanNote);
+      }
+    }
 
     const dueLabel = a.dueTime ? formatTime12(a.dueTime) : "";
     const datePart = a.dueDate ? formatShortDate(parseDateOnly(a.dueDate)) : "";
@@ -1719,7 +1692,7 @@
             <div class="stack-list stack-list--tight">
               ${filtered.length
                 ? filtered.map((a) => renderDueRowHtml(a, subj, { owner: true, showPreview: true })).join("")
-                : `<div class="inline-empty">${allForSubj.length ? "No dues match this filter." : "No assessments yet — tap + Due to add a quiz, lab, or assignment."}</div>`
+                : `<div class="inline-empty">${allForSubj.length ? "No dues match this filter." : "No assessments yet — tap + Due to add a quiz, test, or assignment."}</div>`
               }
             </div>
           </div>
@@ -2632,21 +2605,6 @@
   }
 
   /* --- Assessments --- */
-  function renderDraftChecklist() {
-    const container = $("assessChecklistItems");
-    if (!draftChecklist.length) {
-      container.innerHTML = "";
-      return;
-    }
-    container.innerHTML = draftChecklist.map((item, idx) => `
-      <div class="dynamic-row">
-        <button type="button" class="check-btn check-btn--square ${item.done ? "is-checked" : ""}" data-draft-toggle="${idx}" aria-label="Toggle step">${CHECK_SVG}</button>
-        <input type="text" data-draft-edit="${idx}" value="${escapeHtml(item.text)}" maxlength="80" />
-        <button type="button" class="icon-btn icon-btn--ghost" data-draft-remove="${idx}" aria-label="Remove item">✕</button>
-      </div>
-    `).join("");
-  }
-
   function openAssessmentModal(opts = {}) {
     const uid = getMyUid();
     const subjects = getSubjectsFor(uid, null);
@@ -2662,7 +2620,6 @@
       `<option value="${escapeHtml(s.id)}">${escapeHtml(s.code)} — ${escapeHtml(s.name)}${semMap[s.semesterId] ? " (" + escapeHtml(semMap[s.semesterId]) + ")" : ""}</option>`
     ).join("");
     resetTwoTap($("assessDeleteBtn"));
-    $("assessNewCheckInput").value = "";
 
     if (opts.editId) {
       const a = state.myAssessments.find((x) => x.id === opts.editId);
@@ -2670,21 +2627,14 @@
       $("assessModalTitle").textContent = "Edit Assessment";
       $("assessEditId").value = a.id;
       $("assessSubjectSelect").value = a.subjectId;
-      $("assessTypeSelect").value = a.type || "Assignment";
+      $("assessTypeSelect").value = normalizeAssessType(a.type);
       $("assessModeSelect").value = a.mode || "Individual";
       $("assessTitleInput").value = a.title || "";
       $("assessDueDateInput").value = a.dueDate || toDateInputValue(new Date());
       $("assessDueTimeInput").value = a.dueTime || "23:59";
-      $("assessPlatformInput").value = a.platform || "";
-      $("assessWeightInput").value = a.weightage != null && a.weightage !== "" ? a.weightage : "";
       $("assessStatusSelect").value = a.status || "Not started";
       $("assessNotesInput").value = a.notes || "";
       $("assessPrivateToggle").checked = !!a.isPrivate;
-      draftChecklist = (Array.isArray(a.checklist) ? a.checklist : []).map((i) => ({
-        id: i.id || makeId(),
-        text: i.text || "",
-        done: !!i.done
-      }));
       $("assessDeleteBtn").classList.remove("hidden");
     } else {
       $("assessModalTitle").textContent = "Add Assessment";
@@ -2696,16 +2646,12 @@
       $("assessTitleInput").value = "";
       $("assessDueDateInput").value = opts.dueDate || toDateInputValue(addDays(new Date(), 3));
       $("assessDueTimeInput").value = "23:59";
-      $("assessPlatformInput").value = "";
-      $("assessWeightInput").value = "";
       $("assessStatusSelect").value = "Not started";
       $("assessNotesInput").value = "";
       $("assessPrivateToggle").checked = false;
-      draftChecklist = [];
       $("assessDeleteBtn").classList.add("hidden");
     }
 
-    renderDraftChecklist();
     openModal("assessmentModal");
   }
 
@@ -2714,30 +2660,20 @@
     const uid = getMyUid();
     if (!uid) return;
 
-    const pendingCheck = $("assessNewCheckInput").value.trim();
-    if (pendingCheck) {
-      draftChecklist.push({ id: makeId(), text: pendingCheck, done: false });
-      $("assessNewCheckInput").value = "";
-    }
-
     const editId = $("assessEditId").value;
     const subjId = $("assessSubjectSelect").value;
     const subj = state.mySubjects.find((s) => s.id === subjId);
-    const weightRaw = $("assessWeightInput").value.trim();
 
     const data = {
       ownerUid: uid,
       semesterId: subj ? subj.semesterId : state.selectedSemesterId,
       subjectId: subjId,
-      type: $("assessTypeSelect").value,
+      type: normalizeAssessType($("assessTypeSelect").value),
       mode: $("assessModeSelect").value,
       title: $("assessTitleInput").value.trim(),
       dueDate: $("assessDueDateInput").value,
       dueTime: $("assessDueTimeInput").value || "23:59",
-      platform: $("assessPlatformInput").value.trim(),
-      weightage: weightRaw !== "" ? parseFloat(weightRaw) : null,
       status: $("assessStatusSelect").value,
-      checklist: draftChecklist.filter((i) => i.text && i.text.trim()),
       notes: $("assessNotesInput").value.trim(),
       isPrivate: !!$("assessPrivateToggle").checked,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -2780,22 +2716,6 @@
       toast(nextStatus === "Submitted / Done" ? "Marked done!" : "Moved back to open", "success");
     } catch (err) {
       toast("Couldn't update status", "error");
-    }
-  }
-
-  async function toggleChecklistSubItem(assessId, idx) {
-    const a = state.myAssessments.find((x) => x.id === assessId);
-    if (!a || a.ownerUid !== getMyUid()) return;
-    const list = (Array.isArray(a.checklist) ? a.checklist : []).map((i) => ({ ...i }));
-    if (!list[idx]) return;
-    list[idx].done = !list[idx].done;
-    try {
-      await db.collection("assessments").doc(assessId).update({
-        checklist: list,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-    } catch (err) {
-      toast("Couldn't update checklist", "error");
     }
   }
 
@@ -3462,40 +3382,6 @@
     });
 
     $("assessmentForm").addEventListener("submit", saveAssessment);
-    $("assessAddCheckBtn").addEventListener("click", () => {
-      const text = $("assessNewCheckInput").value.trim();
-      if (!text) return;
-      draftChecklist.push({ id: makeId(), text, done: false });
-      $("assessNewCheckInput").value = "";
-      renderDraftChecklist();
-    });
-    $("assessNewCheckInput").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        $("assessAddCheckBtn").click();
-      }
-    });
-    $("assessChecklistItems").addEventListener("click", (e) => {
-      const tgl = e.target.closest("[data-draft-toggle]");
-      if (tgl) {
-        const idx = parseInt(tgl.dataset.draftToggle, 10);
-        if (draftChecklist[idx]) draftChecklist[idx].done = !draftChecklist[idx].done;
-        renderDraftChecklist();
-        return;
-      }
-      const rm = e.target.closest("[data-draft-remove]");
-      if (rm) {
-        draftChecklist.splice(parseInt(rm.dataset.draftRemove, 10), 1);
-        renderDraftChecklist();
-      }
-    });
-    $("assessChecklistItems").addEventListener("input", (e) => {
-      const ed = e.target.closest("[data-draft-edit]");
-      if (ed) {
-        const idx = parseInt(ed.dataset.draftEdit, 10);
-        if (draftChecklist[idx]) draftChecklist[idx].text = ed.value;
-      }
-    });
     wireTwoTapDelete($("assessDeleteBtn"), "Delete", () => {
       const id = $("assessEditId").value;
       if (id) deleteAssessment(id);
@@ -3569,12 +3455,6 @@
       if (toggleDone) {
         e.stopPropagation();
         toggleAssessmentDone(toggleDone.dataset.toggleDone);
-        return;
-      }
-      const toggleCheck = e.target.closest("[data-toggle-check]");
-      if (toggleCheck) {
-        e.stopPropagation();
-        toggleChecklistSubItem(toggleCheck.dataset.toggleCheck, parseInt(toggleCheck.dataset.checkIdx, 10));
         return;
       }
       const openAssess = e.target.closest("[data-open-assess]");
