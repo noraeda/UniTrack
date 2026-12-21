@@ -38,11 +38,11 @@ window.APP_CONFIG = {
 
   // Paste your Firebase Project -> Web App config below:
   firebase: {
-    apiKey: "PASTE_YOUR_API_KEY",
-    authDomain: "PASTE_YOUR_PROJECT_ID.firebaseapp.com",
-    projectId: "PASTE_YOUR_PROJECT_ID",
-    storageBucket: "PASTE_YOUR_PROJECT_ID.appspot.com",
-    messagingSenderId: "PASTE_YOUR_SENDER_ID",
-    appId: "PASTE_YOUR_APP_ID"
+    apiKey: "AIzaSyAoeByjn-KqBKxx1xACGdxfMda75vF7Y3Q",
+    authDomain: "unitrack-84a30.firebaseapp.com",
+    projectId: "unitrack-84a30",
+    storageBucket: "unitrack-84a30.firebasestorage.app",
+    messagingSenderId: "465645871413",
+    appId: "1:465645871413:web:fdc0b7b3ca2b647b946c7c"
   }
 };
