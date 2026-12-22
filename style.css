@@ -3149,3 +3149,327 @@ body {
     color: #5eead4;
   }
 }
+
+/* =========================================================
+   LOCK DESKTOP / WIDE SCREENS TO PHONE VIEW (430px FRAME)
+   ========================================================= */
+@media (min-width: 431px) {
+  html {
+    background: #e2e8f0;
+  }
+
+  body {
+    background: #e2e8f0;
+    min-height: 100dvh;
+    margin: 0;
+  }
+
+  /* Centered phone column for app, login & splash screens */
+  .app-shell:not(.hidden),
+  .auth-screen:not(.hidden),
+  .splash-screen:not(.hidden) {
+    width: 100%;
+    max-width: 430px;
+    min-height: 100dvh;
+    margin-left: auto;
+    margin-right: auto;
+    background: #f3f4f8;
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08), 0 14px 44px rgba(15, 23, 42, 0.14);
+  }
+
+  .app-shell:not(.hidden) {
+    display: block;
+    position: relative;
+  }
+
+  .splash-screen:not(.hidden) {
+    left: 0;
+    right: 0;
+  }
+
+  .auth-screen:not(.hidden) {
+    padding: 24px 16px;
+  }
+
+  .auth-card {
+    width: 100%;
+    max-width: 398px;
+  }
+
+  /* Keep banners aligned inside the phone frame */
+  .banner:not(.hidden) {
+    width: 100%;
+    max-width: 430px;
+    left: 0;
+    right: 0;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  /* Clear any desktop sidebar offset & keep single-column mobile spacing */
+  .main-content {
+    width: 100%;
+    max-width: 430px;
+    margin: 0 auto;
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-bottom: 92px;
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  /* Force bottom navigation bar to stay mobile-style & pinned to the frame */
+  .bottom-nav:not(.hidden) {
+    position: fixed;
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: 430px;
+    height: auto;
+    min-height: 64px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    justify-content: space-around;
+    padding: 6px 6px 8px;
+    border-right: none;
+    border-left: none;
+    border-top: 1px solid rgba(148, 163, 184, 0.24);
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+  }
+
+  .bottom-nav .nav-tab {
+    flex: 1 1 0;
+    width: auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 2px;
+    text-align: center;
+  }
+
+  .bottom-nav .nav-tab span:not(.nav-tab__pill) {
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+
+  /* Keep lists single-column & KPIs 2x2 like on phone */
+  #subjectsList,
+  #friendsList,
+  #plannerList,
+  .stack-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  /* Keep modals anchored as mobile bottom sheets inside the 430px frame */
+  .modal-backdrop:not(.hidden) {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .sheet:not(.hidden) {
+    width: 100%;
+    max-width: 430px;
+    max-height: 90dvh;
+    margin: 0 auto;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .sheet__handle {
+    display: block;
+  }
+
+  .sheet__header {
+    padding: 12px 16px;
+    gap: 10px;
+  }
+
+  .sheet__body {
+    padding: 14px 16px 18px;
+    overflow-x: hidden;
+  }
+
+  .sheet__footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: flex-end;
+    align-items: center;
+    padding-top: 8px;
+  }
+
+  .sheet__footer > .btn {
+    min-height: 42px;
+  }
+
+  /* Keep toasts centered right above the bottom nav */
+  .toast-container {
+    top: auto;
+    bottom: 84px;
+    left: 0;
+    right: 0;
+    width: calc(100% - 24px);
+    max-width: 406px;
+    margin: 0 auto;
+    transform: none;
+    align-items: center;
+  }
+
+  /* Mirror phone form/card stacking so desktop matches 1:1 */
+  .field input:not([type="checkbox"]):not([type="radio"]),
+  .field select,
+  .field textarea,
+  .select-pill {
+    font-size: 16px;
+  }
+
+  .field-row:has(input[type="date"]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .dynamic-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .dynamic-row .link-label-inp {
+    flex: 1 1 120px !important;
+    min-width: 0;
+  }
+
+  .dynamic-row .link-url-inp {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  .dynamic-row .remove-row-btn {
+    flex: 0 0 40px;
+    height: 40px;
+  }
+
+  .view-header {
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .view-header__text {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+
+  .view-header > .btn,
+  .view-header > .icon-btn {
+    flex-shrink: 0;
+  }
+
+  .card__header {
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  .dash-class-actions {
+    gap: 6px;
+  }
+
+  .inline-controls {
+    gap: 8px;
+  }
+
+  .subject-card__head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .subject-card__actions {
+    gap: 6px;
+  }
+
+  .sem-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .sem-row__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .cal-cell {
+    padding: 6px 2px;
+    min-height: 44px;
+  }
+
+  .cal-month-bar {
+    gap: 6px;
+  }
+
+  .cal-legend {
+    gap: 6px 10px;
+  }
+
+  .segmented__btn {
+    min-width: 0;
+    padding-left: 8px;
+    padding-right: 8px;
+    font-size: 0.84rem;
+  }
+
+  .friend-card,
+  .friend-hero {
+    gap: 10px;
+  }
+
+  .planner-card__grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+
+  .event-row {
+    width: 100%;
+    padding: 10px 12px;
+  }
+
+  .event-row .due-row__meta {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* Dark mode outer backdrop & frame border */
+  @media (prefers-color-scheme: dark) {
+    html,
+    body {
+      background: #070912;
+    }
+
+    .app-shell:not(.hidden),
+    .auth-screen:not(.hidden),
+    .splash-screen:not(.hidden) {
+      background: #0f1220;
+      box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.16), 0 14px 44px rgba(0, 0, 0, 0.5);
+    }
+
+    .bottom-nav:not(.hidden) {
+      border-top-color: rgba(148, 163, 184, 0.18);
+      box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.35);
+    }
+  }
+}
