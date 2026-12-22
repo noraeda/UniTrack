@@ -1,5 +1,5 @@
 /* UniTrack Service Worker (Relative paths for GitHub Pages) */
-const CACHE_NAME = "unitrack-v9";
+const CACHE_NAME = "unitrack-v10";
 
 const APP_SHELL = [
   "./",
@@ -7,6 +7,7 @@ const APP_SHELL = [
   "./style.css",
   "./unitrack-alerts.css",
   "./unitrack-alerts.js",
+  "./degree-plan.js",
   "./app.js",
   "./config.js",
   "./manifest.webmanifest",
