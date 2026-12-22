@@ -87,6 +87,7 @@
     activeTab: "dashboard",
     selectedSemesterId: "",
     subjFilter: "all",
+    expandedSubjectIds: new Set(),
     dashDayOffset: 0, // 0 = Today, 1 = Tomorrow, 2 = Next day
     calYear: new Date().getFullYear(),
     calMonth: new Date().getMonth(),
@@ -794,6 +795,7 @@
   /* SVG Icons */
   const CHECK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;
   const LOCK_SVG = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+  const CHEVRON_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 
   /* =========================================================
      BRANDING & NETWORK BANNERS
@@ -1052,6 +1054,7 @@
     state.sharedAssessments = [];
     state.sharedEvents = [];
     state.selectedSemesterId = "";
+    state.expandedSubjectIds.clear();
     state.selectedFriendUid = null;
     state.calPersonUid = null;
     state.moreSubView = null;
@@ -1922,11 +1925,25 @@
     $("subjectsCreditsStat").textContent = `${totalCredits} credits`;
     $("subjectsOpenDuesStat").textContent = `${openDues} open due${openDues === 1 ? "" : "s"}`;
 
-    $("subjectsList").innerHTML = subjects.map((subj) => {
+    const expandedCount = subjects.filter((s) => state.expandedSubjectIds.has(s.id)).length;
+    const allExpanded = expandedCount === subjects.length;
+
+    const collapseBarHtml = `
+      <div class="subj-collapse-bar">
+        <span class="field-hint">${expandedCount ? `${expandedCount}/${subjects.length} expanded` : "Tap a subject to view assessments"}</span>
+        <button type="button" class="btn btn--secondary btn--xs" data-toggle-all-subjs>
+          ${allExpanded ? "Collapse all" : "Expand all"}
+        </button>
+      </div>
+    `;
+
+    const cardsHtml = subjects.map((subj) => {
       const allForSubj = sortAssessmentsSoonest(
         semAssessments.filter((a) => a.subjectId === subj.id)
       );
       const doneCount = allForSubj.filter((a) => isDoneStatus(a.status)).length;
+      const openCount = allForSubj.length - doneCount;
+      const overdueCount = allForSubj.filter((a) => !isDoneStatus(a.status) && getCountdownInfo(a).isOverdue).length;
       const pct = allForSubj.length ? Math.round((doneCount / allForSubj.length) * 100) : 0;
 
       const filtered = allForSubj.filter((a) => {
@@ -1936,6 +1953,30 @@
         return true;
       });
 
+      let countBadgesHtml = "";
+      if (state.subjFilter === "done") {
+        countBadgesHtml = `<span class="badge ${filtered.length ? "badge--done" : "badge--later"}">${filtered.length} done</span>`;
+      } else if (state.subjFilter === "private") {
+        countBadgesHtml = `<span class="badge ${filtered.length ? "badge--private" : "badge--later"}">${filtered.length} private</span>`;
+      } else if (state.subjFilter === "open") {
+        countBadgesHtml = `<span class="badge ${filtered.length ? "badge--week" : "badge--done"}">${filtered.length} open</span>`;
+        if (overdueCount > 0) {
+          countBadgesHtml += `<span class="badge badge--overdue">${overdueCount} overdue</span>`;
+        }
+      } else {
+        if (!allForSubj.length) {
+          countBadgesHtml = `<span class="badge badge--later">0 dues</span>`;
+        } else if (openCount > 0) {
+          countBadgesHtml = `<span class="badge badge--week">${openCount} open</span>`;
+          if (overdueCount > 0) {
+            countBadgesHtml += `<span class="badge badge--overdue">${overdueCount} overdue</span>`;
+          }
+        } else {
+          countBadgesHtml = `<span class="badge badge--done">All done</span>`;
+        }
+      }
+
+      const isExpanded = state.expandedSubjectIds.has(subj.id);
       const color = subj.color || "#3B49DF";
       const links = Array.isArray(subj.links) ? subj.links.filter((l) => l && safeUrl(l.url)) : [];
       const metaParts = [`${subj.credits || 0} cr`];
@@ -1943,49 +1984,61 @@
       if (subj.lecturer) metaParts.push(subj.lecturer);
 
       return `
-        <article class="subject-card">
+        <article class="subject-card ${isExpanded ? "is-expanded" : "is-collapsed"}">
           <div class="subject-card__stripe" style="background:${escapeHtml(color)}"></div>
           <div class="subject-card__body">
-            <div class="subject-card__head">
+            <button type="button"
+              class="subject-card__toggle"
+              data-toggle-subj="${escapeHtml(subj.id)}"
+              aria-expanded="${isExpanded}"
+              aria-controls="subj-details-${escapeHtml(subj.id)}">
               <div class="subject-card__info">
                 <div class="subject-card__code-row">
                   <span class="subject-code-tag" style="background:${escapeHtml(color)}">${escapeHtml(subj.code)}</span>
+                  ${countBadgesHtml}
                 </div>
                 <h2 class="subject-card__title">${escapeHtml(subj.name)}</h2>
                 <p class="subject-card__meta">${escapeHtml(metaParts.join(" · "))}</p>
               </div>
+              <span class="subject-card__chev ${isExpanded ? "is-open" : ""}" aria-hidden="true">${CHEVRON_SVG}</span>
+            </button>
+
+            <div class="subject-card__toolbar">
+              ${allForSubj.length ? `
+                <div class="subject-progress">
+                  <span>${doneCount}/${allForSubj.length} done</span>
+                  <div class="progress-track">
+                    <div class="progress-fill" style="width:${pct}%;background:${escapeHtml(color)}"></div>
+                  </div>
+                  <span>${pct}%</span>
+                </div>
+              ` : `<span class="field-hint">No assessments yet</span>`}
               <div class="subject-card__actions">
                 <button type="button" class="btn btn--secondary btn--xs" data-edit-subj="${escapeHtml(subj.id)}">Edit</button>
                 <button type="button" class="btn btn--primary btn--xs" data-add-due-subj="${escapeHtml(subj.id)}">+ Due</button>
               </div>
             </div>
 
-            ${links.length ? `
-              <div class="quick-links">
-                ${links.map((l) => `<a class="link-chip" href="${escapeHtml(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(l.label || "Link")} ↗</a>`).join("")}
-              </div>
-            ` : ""}
-
-            ${allForSubj.length ? `
-              <div class="subject-progress">
-                <span>${doneCount}/${allForSubj.length} done</span>
-                <div class="progress-track">
-                  <div class="progress-fill" style="width:${pct}%;background:${escapeHtml(color)}"></div>
+            <div id="subj-details-${escapeHtml(subj.id)}" class="subject-card__details ${isExpanded ? "" : "hidden"}">
+              ${links.length ? `
+                <div class="quick-links">
+                  ${links.map((l) => `<a class="link-chip" href="${escapeHtml(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(l.label || "Link")} ↗</a>`).join("")}
                 </div>
-                <span>${pct}%</span>
-              </div>
-            ` : ""}
+              ` : ""}
 
-            <div class="stack-list stack-list--tight">
-              ${filtered.length
-                ? filtered.map((a) => renderDueRowHtml(a, subj, { owner: true, showPreview: true })).join("")
-                : `<div class="inline-empty">${allForSubj.length ? "No dues match this filter." : "No assessments yet — tap + Due to add a quiz, test, or assignment."}</div>`
-              }
+              <div class="stack-list stack-list--tight">
+                ${filtered.length
+                  ? filtered.map((a) => renderDueRowHtml(a, subj, { owner: true, showPreview: true })).join("")
+                  : `<div class="inline-empty">${allForSubj.length ? "No dues match this filter." : "No assessments yet — tap + Due to add a quiz, test, or assignment."}</div>`
+                }
+              </div>
             </div>
           </div>
         </article>
       `;
     }).join("");
+
+    $("subjectsList").innerHTML = collapseBarHtml + cardsHtml;
   }
 
   /* =========================================================
@@ -2694,6 +2747,7 @@
 
       await commitDeletesInChunks(refs);
       clearArmedSemDelete();
+      removedSubjIds.forEach((id) => state.expandedSubjectIds.delete(id));
       if (state.selectedSemesterId === semId) state.selectedSemesterId = "";
       if ($("semEditId").value === semId) resetSemesterForm();
       await syncProfileActiveSemester();
@@ -2839,6 +2893,7 @@
         });
 
       await commitDeletesInChunks(refs);
+      state.expandedSubjectIds.delete(subjId);
       toast("Subject deleted", "success");
       closeModal();
     } catch (err) {
@@ -2930,6 +2985,7 @@
         await db.collection("assessments").add(data);
         toast("Assessment added", "success");
       }
+      if (subjId) state.expandedSubjectIds.add(subjId);
       closeModal();
     } catch (err) {
       toast("Couldn't save assessment: " + (err.message || err), "error");
@@ -3821,6 +3877,26 @@
 
     // Event delegation for dynamically rendered lists
     document.body.addEventListener("click", (e) => {
+      const toggleSubj = e.target.closest("[data-toggle-subj]");
+      if (toggleSubj) {
+        const subjId = toggleSubj.dataset.toggleSubj;
+        if (state.expandedSubjectIds.has(subjId)) state.expandedSubjectIds.delete(subjId);
+        else state.expandedSubjectIds.add(subjId);
+        renderSubjects();
+        return;
+      }
+      const toggleAllSubjs = e.target.closest("[data-toggle-all-subjs]");
+      if (toggleAllSubjs) {
+        const subjects = state.selectedSemesterId ? getSubjectsFor(getMyUid(), state.selectedSemesterId) : [];
+        const allExpanded = subjects.length > 0 && subjects.every((s) => state.expandedSubjectIds.has(s.id));
+        if (allExpanded) {
+          subjects.forEach((s) => state.expandedSubjectIds.delete(s.id));
+        } else {
+          subjects.forEach((s) => state.expandedSubjectIds.add(s.id));
+        }
+        renderSubjects();
+        return;
+      }
       const toggleDone = e.target.closest("[data-toggle-done]");
       if (toggleDone) {
         e.stopPropagation();
