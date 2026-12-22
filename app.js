@@ -864,6 +864,46 @@
     auth = firebase.auth();
     db = firebase.firestore();
 
+    function setupDegreePlanBridge() {
+  if (!window.UniTrackDegreePlan || typeof window.UniTrackDegreePlan.setSyncBridge !== "function") {
+    return;
+  }
+  window.UniTrackDegreePlan.setSyncBridge({
+    getUid: () => getMyUid(),
+    loadRemote: async (uid) => {
+      const snap = await db.collection("degreePlans").doc(uid).get();
+      return snap.exists ? snap.data() : null;
+    },
+    saveRemote: async (uid, payload) => {
+      await db.collection("degreePlans").doc(uid).set(payload);
+    },
+    addToNextSem: async (item) => {
+      const uid = getMyUid();
+      if (!uid || !db) throw new Error("Not signed in");
+      const norm = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const dup = state.myPlans.find((p) => norm(p.code) === norm(item.code));
+      if (dup) {
+        toast(`${item.code} is already in Next Sem`);
+        return;
+      }
+      await db.collection("plannedCourses").add({
+        ownerUid: uid,
+        code: String(item.code || "").trim().toUpperCase(),
+        credits: Number(item.credits) || 0,
+        name: String(item.name || "").trim(),
+        section: "",
+        backup: "",
+        prereq: String(item.prereq || "").trim(),
+        priority: item.category === "Elective" ? "Elective" : "Core",
+        notes: String(item.notes || "").trim(),
+        isPrivate: false,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+  });
+}
+
     db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
 
     let authResolved = false;
