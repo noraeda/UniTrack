@@ -2806,3 +2806,67 @@ button.class-item {
 .subject-card__details.hidden {
   display: none;
 }
+
+/* Consecutive multi-day event lines on Calendar */
+#calGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cal-week {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cal-week__days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.cal-week__spans {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 3px;
+  column-gap: 0;
+  padding-bottom: 2px;
+}
+
+.cal-span {
+  height: 5px;
+  min-width: 0;
+  margin: 0 4px;
+  border-radius: 999px;
+  background: #0891B2;
+  cursor: pointer;
+}
+
+.cal-span--cont-left {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.cal-span--cont-right {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.cal-span--cuti {
+  background: #1E7E4A;
+}
+
+.cal-span--reg {
+  background: #0891B2;
+}
+
+.cal-span--meeting {
+  background: #7C3AED;
+}
+
+.cal-span--other {
+  background: #64748B;
+}
