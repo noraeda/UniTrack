@@ -2653,3 +2653,40 @@ button.class-item {
     gap: 12px;
   }
 }
+
+/* =========================================================
+   MORE PAGE — EXTRA SPACING (LESS PADAT)
+   ========================================================= */
+.view:has(.profile-card) {
+  gap: 0;
+}
+
+.view:has(.profile-card) .view-header {
+  margin-bottom: 18px;
+}
+
+.view:has(.profile-card) .profile-card,
+.view:has(.profile-card) .menu-group,
+.view:has(.profile-card) .card {
+  margin-top: 0;
+  margin-bottom: 20px;
+}
+
+.view:has(.profile-card) .profile-card {
+  padding: 16px 18px;
+}
+
+.view:has(.profile-card) .menu-row {
+  padding: 15px 16px;
+}
+
+.view:has(.profile-card) .btn--danger-soft {
+  margin-top: 6px;
+  margin-bottom: 16px;
+  padding: 13px 16px;
+}
+
+.view:has(.profile-card) .app-footer {
+  margin-top: 4px;
+  padding-bottom: 12px;
+}
