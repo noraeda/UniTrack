@@ -555,8 +555,8 @@
                 </svg>
               </span>
               <span class="menu-row__body">
-                <strong>Next-Sem Course Planner</strong>
-                <small>Target codes, backups, credits &amp; quick copy</small>
+                <strong>Course Planner</strong>
+                <small>Degree plan, credits &amp; next-sem picks</small>
               </span>
               <span class="menu-row__chev" aria-hidden="true">›</span>
             </button>
@@ -583,13 +583,6 @@
 
           <!-- App & Account Controls -->
           <div class="menu-group">
-            <div class="menu-row menu-row--static">
-              <span class="menu-row__body">
-                <strong>Appearance</strong>
-                <small>Automatic Light &amp; Dark (follows device setting)</small>
-              </span>
-              <span class="pill-chip pill-chip--subtle">Auto</span>
-            </div>
             <div class="menu-row menu-row--static">
               <span class="menu-row__body">
                 <strong>Connection &amp; sync</strong>
@@ -626,17 +619,19 @@
           <div id="ttChangesSection" class="stack-list" style="margin-top:12px;"></div>
         </div>
 
-        <!-- More Sub-view: Next-Sem Course Planner -->
+        <!-- More Sub-view: Course Planner (Next Sem + Whole-Degree Plan) -->
         <div id="morePlannerSection" class="hidden">
           <div class="detail-topbar">
             <button type="button" class="btn btn--secondary btn--xs" data-more-back>← More</button>
             <button type="button" id="addPlanCourseBtn" class="btn btn--primary btn--xs">+ Course</button>
           </div>
           <div class="section-headline">
-            <h2 class="view-title view-title--sm">Next-Sem Planner</h2>
+            <h2 class="view-title view-title--sm">Course Planner</h2>
             <span id="plannerTotalCredits" class="pill-chip pill-chip--accent">0 credits</span>
           </div>
-          <p class="view-subtitle">Save target codes, backup sections &amp; preferred times for registration morning.</p>
+          <p class="view-subtitle">Plan next semester's target codes and track every subject needed to graduate.</p>
+          <!-- Next Sem / Degree Plan Tabs & Checklist (degree-plan.js) -->
+          <div id="degreePlanMount"></div>
           <!-- Plan A/B Toggle, Clash Detector, Status Chips & Share Toggle -->
           <div id="plannerUpgradesMount"></div>
           <div id="plannerList" class="stack-list"></div>
@@ -1211,5 +1206,6 @@
   <script src="./config.js"></script>
   <script src="./unitrack-alerts.js"></script>
   <script src="./app.js"></script>
+  <script src="./degree-plan.js"></script>
 </body>
 </html>
