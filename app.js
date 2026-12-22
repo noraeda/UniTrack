@@ -267,6 +267,14 @@
     return { label: "Other", badgeCls: "badge--event", rowCls: "event-row--other" };
   }
 
+  function getEventSpanClass(category) {
+    const cat = normalizeEventCategory(category);
+    if (cat === "Cuti / Break") return "cal-span--cuti";
+    if (cat === "Registration / Admin") return "cal-span--reg";
+    if (cat === "Meeting") return "cal-span--meeting";
+    return "cal-span--other";
+  }
+
   function getCountdownInfo(assessment) {
     if (isDoneStatus(assessment.status)) {
       return {
@@ -2097,19 +2105,20 @@
       byDate[a.dueDate].push(a);
     });
 
-    const eventDates = new Set();
+    // Separate single-day events (dots) from multi-day events (continuous straight lines)
+    const singleEventDates = new Set();
+    const multiDayEvents = [];
     if (showEvents) {
       getEventsFor(viewUid).forEach((ev) => {
         if (!ev.startDate) return;
         const start = parseDateOnly(ev.startDate);
-        const end = parseDateOnly(ev.endDate || ev.startDate) || start;
         if (!start) return;
-        let cur = new Date(start.getTime());
-        let guard = 0;
-        while (cur <= end && guard < 366) {
-          eventDates.add(toDateInputValue(cur));
-          cur = addDays(cur, 1);
-          guard++;
+        const rawEnd = ev.endDate && ev.endDate >= ev.startDate ? ev.endDate : ev.startDate;
+        const end = parseDateOnly(rawEnd) || start;
+        if (rawEnd > ev.startDate && end > start) {
+          multiDayEvents.push({ ev, startStr: ev.startDate, endStr: rawEnd });
+        } else {
+          singleEventDates.add(ev.startDate);
         }
       });
     }
@@ -2127,30 +2136,88 @@
     const gridStart = new Date(state.calYear, state.calMonth, 1 - startOffset);
     const todayStr = toDateInputValue(new Date());
 
-    const cells = [];
-    for (let i = 0; i < 42; i++) {
-      const d = addDays(gridStart, i);
-      const dStr = toDateInputValue(d);
-      const isOutside = d.getMonth() !== state.calMonth;
-      const isToday = dStr === todayStr;
-      const isSelected = dStr === state.calSelectedDate;
-      const items = byDate[dStr] || [];
-      const dotClasses = [];
-      if (items.some((x) => ASSIGNMENT_TYPES.has(x.type))) dotClasses.push("dot dot--assignment");
-      if (items.some((x) => EXAM_TYPES.has(x.type))) dotClasses.push("dot dot--exam");
-      if (items.some((x) => x.type === "Presentation")) dotClasses.push("dot dot--presentation");
-      if (eventDates.has(dStr)) dotClasses.push("dot dot--event");
-      if (changedDates.has(dStr)) dotClasses.push("dot dot--change");
+    const weeksHtml = [];
+    for (let w = 0; w < 6; w++) {
+      const weekStart = addDays(gridStart, w * 7);
+      const weekEnd = addDays(weekStart, 6);
+      const weekStartStr = toDateInputValue(weekStart);
+      const weekEndStr = toDateInputValue(weekEnd);
 
-      cells.push(`
-        <button type="button" class="cal-cell ${isOutside ? "is-outside" : ""} ${isToday ? "is-today" : ""} ${isSelected ? "is-selected" : ""}"
-          data-cal-date="${dStr}" role="gridcell" aria-selected="${isSelected}">
-          <span>${d.getDate()}</span>
-          <span class="cal-cell__dots">${dotClasses.map((cls) => `<i class="${cls}"></i>`).join("")}</span>
-        </button>
+      const dayCells = [];
+      for (let c = 0; c < 7; c++) {
+        const d = addDays(weekStart, c);
+        const dStr = toDateInputValue(d);
+        const isOutside = d.getMonth() !== state.calMonth;
+        const isToday = dStr === todayStr;
+        const isSelected = dStr === state.calSelectedDate;
+        const items = byDate[dStr] || [];
+        const dotClasses = [];
+        if (items.some((x) => ASSIGNMENT_TYPES.has(x.type))) dotClasses.push("dot dot--assignment");
+        if (items.some((x) => EXAM_TYPES.has(x.type))) dotClasses.push("dot dot--exam");
+        if (items.some((x) => x.type === "Presentation")) dotClasses.push("dot dot--presentation");
+        if (singleEventDates.has(dStr)) dotClasses.push("dot dot--event");
+        if (changedDates.has(dStr)) dotClasses.push("dot dot--change");
+
+        dayCells.push(`
+          <button type="button" class="cal-cell ${isOutside ? "is-outside" : ""} ${isToday ? "is-today" : ""} ${isSelected ? "is-selected" : ""}"
+            data-cal-date="${dStr}" role="gridcell" aria-selected="${isSelected}">
+            <span>${d.getDate()}</span>
+            <span class="cal-cell__dots">${dotClasses.map((cls) => `<i class="${cls}"></i>`).join("")}</span>
+          </button>
+        `);
+      }
+
+      // Compute continuous horizontal lines for multi-day events overlapping this week
+      const weekSegs = multiDayEvents
+        .filter((item) => item.startStr <= weekEndStr && item.endStr >= weekStartStr)
+        .sort((a, b) => {
+          if (a.startStr !== b.startStr) return a.startStr.localeCompare(b.startStr);
+          if (a.endStr !== b.endStr) return b.endStr.localeCompare(a.endStr);
+          return String(a.ev.title || "").localeCompare(String(b.ev.title || ""));
+        })
+        .map((item) => {
+          const segStartStr = item.startStr < weekStartStr ? weekStartStr : item.startStr;
+          const segEndStr = item.endStr > weekEndStr ? weekEndStr : item.endStr;
+          const segStartObj = parseDateOnly(segStartStr);
+          const segEndObj = parseDateOnly(segEndStr);
+          const startCol = Math.round((segStartObj.getTime() - weekStart.getTime()) / 86400000) + 1;
+          const endCol = Math.round((segEndObj.getTime() - weekStart.getTime()) / 86400000) + 1;
+          return {
+            ev: item.ev,
+            segStartStr,
+            startCol,
+            endCol,
+            contLeft: item.startStr < weekStartStr,
+            contRight: item.endStr > weekEndStr
+          };
+        });
+
+      const laneEnds = [];
+      const spansHtml = weekSegs.map((seg) => {
+        let lane = laneEnds.findIndex((lastCol) => lastCol < seg.startCol);
+        if (lane === -1) {
+          lane = laneEnds.length;
+          laneEnds.push(seg.endCol);
+        } else {
+          laneEnds[lane] = seg.endCol;
+        }
+        const cls = [
+          "cal-span",
+          getEventSpanClass(seg.ev.category),
+          seg.contLeft ? "cal-span--cont-left" : "",
+          seg.contRight ? "cal-span--cont-right" : ""
+        ].filter(Boolean).join(" ");
+        return `<div class="${cls}" style="grid-column:${seg.startCol} / ${seg.endCol + 1};grid-row:${lane + 1};" data-cal-date="${seg.segStartStr}" title="${escapeHtml(seg.ev.title || "Event")}"></div>`;
+      }).join("");
+
+      weeksHtml.push(`
+        <div class="cal-week">
+          <div class="cal-week__days" role="row">${dayCells.join("")}</div>
+          ${spansHtml ? `<div class="cal-week__spans">${spansHtml}</div>` : ""}
+        </div>
       `);
     }
-    $("calGrid").innerHTML = cells.join("");
+    $("calGrid").innerHTML = weeksHtml.join("");
 
     // Day Agenda below
     const selDate = parseDateOnly(state.calSelectedDate) || new Date();
