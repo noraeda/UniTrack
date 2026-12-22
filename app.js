@@ -59,6 +59,7 @@
   let eventsWarned = false;
   let armedSemDeleteId = "";
   let armedSemDeleteTimer = null;
+  let degreePlanBridgeAttached = false;
 
   const state = {
     currentUser: null,
@@ -863,46 +864,7 @@
     }
     auth = firebase.auth();
     db = firebase.firestore();
-
-    function setupDegreePlanBridge() {
-  if (!window.UniTrackDegreePlan || typeof window.UniTrackDegreePlan.setSyncBridge !== "function") {
-    return;
-  }
-  window.UniTrackDegreePlan.setSyncBridge({
-    getUid: () => getMyUid(),
-    loadRemote: async (uid) => {
-      const snap = await db.collection("degreePlans").doc(uid).get();
-      return snap.exists ? snap.data() : null;
-    },
-    saveRemote: async (uid, payload) => {
-      await db.collection("degreePlans").doc(uid).set(payload);
-    },
-    addToNextSem: async (item) => {
-      const uid = getMyUid();
-      if (!uid || !db) throw new Error("Not signed in");
-      const norm = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-      const dup = state.myPlans.find((p) => norm(p.code) === norm(item.code));
-      if (dup) {
-        toast(`${item.code} is already in Next Sem`);
-        return;
-      }
-      await db.collection("plannedCourses").add({
-        ownerUid: uid,
-        code: String(item.code || "").trim().toUpperCase(),
-        credits: Number(item.credits) || 0,
-        name: String(item.name || "").trim(),
-        section: "",
-        backup: "",
-        prereq: String(item.prereq || "").trim(),
-        priority: item.category === "Elective" ? "Elective" : "Core",
-        notes: String(item.notes || "").trim(),
-        isPrivate: false,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-    }
-  });
-}
+    setupDegreePlanBridge();
 
     db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
 
@@ -916,6 +878,7 @@
       if (cachedUser) {
         state.currentUser = cachedUser;
         state.calPersonUid = cachedUser.uid;
+        setupDegreePlanBridge();
         $("authScreen").classList.add("hidden");
         $("appShell").classList.remove("hidden");
         startDataListeners(cachedUser.uid);
@@ -933,6 +896,7 @@
       if (user) {
         state.currentUser = user;
         state.calPersonUid = user.uid;
+        setupDegreePlanBridge();
         const signupName = pendingSignupDisplayName;
         pendingSignupDisplayName = "";
 
@@ -954,6 +918,69 @@
     });
 
     return true;
+  }
+
+  function setupDegreePlanBridge() {
+    if (degreePlanBridgeAttached) return;
+    if (!db || !window.UniTrackDegreePlan || typeof window.UniTrackDegreePlan.setSyncBridge !== "function") {
+      return;
+    }
+    degreePlanBridgeAttached = true;
+
+    window.UniTrackDegreePlan.setSyncBridge({
+      getUid: () => getMyUid(),
+      loadRemote: async (uid) => {
+        const snap = await db.collection("degreePlans").doc(uid).get();
+        return snap.exists ? snap.data() : null;
+      },
+      saveRemote: async (uid, payload) => {
+        await db.collection("degreePlans").doc(uid).set(payload);
+      },
+      addToNextSem: async (item) => {
+        const uid = getMyUid();
+        if (!uid || !db) throw new Error("Not signed in");
+
+        const code = String((item && item.code) || "").trim().toUpperCase();
+        if (!code) {
+          toast("Course code is missing", "error");
+          return false;
+        }
+
+        const norm = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        const dup = state.myPlans.find((p) => norm(p.code) === norm(code));
+        if (dup) {
+          toast(`${code} is already in Next Sem`);
+          return false;
+        }
+
+        try {
+          await db.collection("plannedCourses").add({
+            ownerUid: uid,
+            code,
+            credits: parseFloat(item.credits) || 0,
+            name: String(item.name || "").trim(),
+            section: "",
+            backup: "",
+            prereq: String(item.prereq || "").trim(),
+            priority: item.category === "Elective" ? "Elective" : "Core",
+            notes: String(item.notes || "").trim(),
+            isPrivate: false,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+
+          toast(`${code} added to Next Sem`, "success");
+          // Uncomment the 3 lines below if you want to jump straight to Next Sem after adding:
+          // closeModal();
+          // state.moreSubView = "planner";
+          // switchTab("more");
+          return true;
+        } catch (err) {
+          toast("Couldn't add to Next Sem: " + (err.message || err), "error");
+          throw err;
+        }
+      }
+    });
   }
 
   async function ensureUserProfileDoc(user, explicitDisplayName) {
@@ -3945,6 +3972,7 @@
     setupAuthUI();
     setupPwaInstall();
     bindEvents();
+    window.addEventListener("load", setupDegreePlanBridge);
     initFirebase();
   });
 })();
